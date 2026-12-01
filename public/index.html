@@ -86,6 +86,7 @@ main{padding:24px 24px 40px;display:flex;flex-direction:column;gap:32px;max-widt
 .person .pc{margin-left:auto;display:flex;flex-direction:column;align-items:flex-end}
 .person .pc .un{min-height:34px}
 .person .st.warn{color:var(--red)}
+.metag{display:inline-block;font-size:11px;font-weight:600;line-height:1.5;color:var(--blue-deep);border:1px solid var(--blue);padding:0 5px;margin-left:6px;white-space:nowrap;vertical-align:1px}
 .cnt-g{border:1px solid var(--line);border-radius:6px;padding:14px 16px;margin:0 0 14px}
 .cnt-g h3{font-size:15px;font-weight:600;margin:0 0 10px}
 .cnt-g .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
@@ -347,6 +348,8 @@ const wq=g=>g.w.reduce((a,k)=>a+qn(g,k),0);
 /* 押し間違いの取り消し。消す前に必ず「このデータは残りません」を出す */
 let MD=null, MV=0;
 const UERR={in_use:'すでに接客の記録に使われているため、取り消せません。',not_found:'すでに取り消されています。',last_table:'卓は1つ以上必要です。最後の1つは消せません。',auto_table:'予約のために用意された卓です。予約の画面で操作してください。',bad_request:'取り消せませんでした。'};
+const meFirst=l=>S.me?[...l.filter(s=>s.id===S.me),...l.filter(s=>s.id!==S.me)]:l;
+const meTag=id=>S.me&&id===S.me?'<span class="metag">自分</span>':'';
 const inUse=id=>S.tables.some(t=>t.v&&(t.v.recv===id||t.v.segs.some(g=>g.sid===id)));
 const endLink=(t)=>`<div class="row"><button class="link" id="hear-end" data-a="ask" data-k="endhear">${t||'お客様が帰られた場合：ここで終了（成約なし）'}</button></div>`;
 function endHear(){const v=V(); if(!v) return; if(!v.h) v.by='none'; S.draft={}; closeVisit('lost');}
@@ -498,9 +501,9 @@ home(){
     ${al.length?`<button class="b-alert" id="to-mgr" data-a="role" data-v="mgr">確認が必要<i>${al.length}</i></button>`:''}</div></div>`;
   const body=`
   <section class="sec"><div class="row between"><h2>出勤</h2><span class="sub">出勤したら「出勤」を押して本日の目標を、帰るときに「退勤」を押して本日の数字を入れます</span></div>
-    <div class="grid g3 staffg">${[...S.staff].sort((a,b)=>(!a.inAt?0:a.outAt?2:1)-(!b.inAt?0:b.outAt?2:1)).map(s=>{const hp=s.id[0]==='h', on=s.inAt&&!s.outAt;
+    <div class="grid g3 staffg">${meFirst([...S.staff].sort((a,b)=>(!a.inAt?0:a.outAt?2:1)-(!b.inAt?0:b.outAt?2:1))).map(s=>{const hp=s.id[0]==='h', on=s.inAt&&!s.outAt;
       const un=inUse(s.id)?'':`<button class="un" id="un-${s.id}" data-a="ask" data-k="${hp?'helper':'clock_in'}" data-id="${hp?s.id.slice(1):s.id}" data-n="${esc(s.name)}">${hp?'追加':'出勤'}を取り消す</button>`;
-      return `<div class="person ${on?'':'off'}"><span class="ava">${esc(s.name[0])}</span><span><span class="nm">${esc(s.name)}</span><br><span class="st">${!s.inAt?esc(s.kind):s.outAt?`出勤 ${hm(s.inAt)}／退勤 ${hm(s.outAt)}`:'出勤 '+hm(s.inAt)}</span>${on&&!s.gl?`<br><span class="st warn" id="gls-${s.id}">本日の目標 未入力</span>`:''}${s.outAt?`<br><span class="st ${s.cnt?'':'warn'}" id="cs-${s.id}">${s.cnt?'本日の数字 入力済み':'本日の数字 未入力'}</span>`:''}</span>
+      return `<div class="person ${on?'':'off'}"><span class="ava">${esc(s.name[0])}</span><span><span class="nm">${esc(s.name)}</span>${meTag(s.id)}<br><span class="st">${!s.inAt?esc(s.kind):s.outAt?`出勤 ${hm(s.inAt)}／退勤 ${hm(s.outAt)}`:'出勤 '+hm(s.inAt)}</span>${on&&!s.gl?`<br><span class="st warn" id="gls-${s.id}">本日の目標 未入力</span>`:''}${s.outAt?`<br><span class="st ${s.cnt?'':'warn'}" id="cs-${s.id}">${s.cnt?'本日の数字 入力済み':'本日の数字 未入力'}</span>`:''}</span>
       ${!s.inAt?`<button class="btn blue s" id="in-${s.id}" data-a="clockin" data-id="${s.id}">出勤</button>`
         :s.outAt?`<span class="pc">${s.cnt?'':`<button class="btn line s" id="cnt-${s.id}" data-a="clockout" data-id="${s.id}" aria-label="${esc(s.name)}さんの本日の数字を入力">数字を入力</button>`}<button class="un" id="uo-${s.id}" data-a="ask" data-k="clock_out" data-id="${s.id}" data-n="${esc(s.name)}">退勤を取り消す</button></span>`
         :`<span class="pc"><button class="btn line s" id="out-${s.id}" data-a="clockout" data-id="${s.id}" aria-label="${esc(s.name)}さんの退勤">退勤</button>${s.gl?'':`<button class="un" id="gl-${s.id}" data-a="clockin" data-id="${s.id}">目標を入力</button>`}${un}</span>`}</div>`}).join('')}
@@ -515,7 +518,8 @@ home(){
 },
 recv(){
   return {t:'受付担当',band:ctxBand(),body:`${resvNote()}<section class="sec"><h2>受付をしたスタッフを選びます</h2>
-  <div class="grid g2">${onDuty().map(s=>`<button class="pickc" id="recv-${s.id}" data-a="recv" data-id="${s.id}"><span class="ava">${esc(s.name[0])}</span><span><b>${esc(s.name)}さん</b><span class="d">${esc(s.kind)}</span></span></button>`).join('')}</div></section>`};
+  <div class="grid g2">${meFirst(onDuty()).map(s=>`<button class="pickc ${s.id===S.me?'keep':''}" id="recv-${s.id}" data-a="recv" data-id="${s.id}"><span class="ava">${esc(s.name[0])}</span><span><b>${esc(s.name)}さん</b><span class="d">${s.id===S.me?'このIDの持ち主':esc(s.kind)}</span></span></button>`).join('')}</div>
+  ${S.me&&!onDuty().some(s=>s.id===S.me)&&S.staff.some(s=>s.id===S.me)?`<p class="sub" id="recv-me-off">${esc(staffName(S.me))}さん（このIDの持ち主）は、出勤を押すとここに表示されます。</p>`:''}</section>`};
 },
 daystart(){
   const e=S.gs, s=e&&S.staff.find(x=>x.id===e.id); if(!s) return views.home();
@@ -587,9 +591,9 @@ pick(){
   const sub=ap?'登録・データ移行の担当者を選びます。成約後の提案・獲得は、この担当者の分として記録します':ch?'新しい担当者を選びます。変更後の提案・獲得は、新しい担当者の分として記録します':'接客するスタッフを選びます。出勤しているスタッフだけが表示されます';
   const keep=ap?seg(v).sid:(!ch?v.recv:null);
   let list=onDuty().filter(s=>ap||!ch||s.id!==seg(v).sid);
-  list=[...list.filter(s=>s.id===keep),...list.filter(s=>s.id!==keep)];
+  list=meFirst(list); list=[...list.filter(s=>s.id===keep),...list.filter(s=>s.id!==keep)];
   return {t:title,band:ctxBand(),body:`<section class="sec"><h2>${sub}</h2>
-  <div class="grid g2">${list.map(s=>`<button class="pickc ${s.id===keep?'keep':''}" id="pick-${s.id}" data-a="pick" data-id="${s.id}"><span class="ava">${esc(s.name[0])}</span><span><b>${esc(s.name)}さん</b><span class="d">${s.id===keep?(ap?'接客の担当のまま続ける':'受付担当のまま接客する'):esc(s.kind)}</span></span></button>`).join('')}</div>${!ap&&!ch?endLink():''}</section>`};
+  <div class="grid g2">${list.map(s=>`<button class="pickc ${s.id===keep?'keep':''}" id="pick-${s.id}" data-a="pick" data-id="${s.id}"><span class="ava">${esc(s.name[0])}</span><span><b>${esc(s.name)}さん</b><span class="d">${s.id===keep?(ap?'接客の担当のまま続ける':'受付担当のまま接客する'):s.id===S.me?'このIDの持ち主':esc(s.kind)}</span></span></button>`).join('')}</div>${!ap&&!ch?endLink():''}</section>`};
 },
 serve(){
   const v=V(), sg=seg(v), sug=suggest(v.h);
@@ -632,10 +636,10 @@ after(){
 },
 procwho(){
   const v=V(), k=S.procK==='move'?'move':'setup', n=k==='move'?'データ移行':'顧客登録', cur=seg(v).sid;
-  let list=onDuty(); list=[...list.filter(s=>s.id===cur),...list.filter(s=>s.id!==cur)];
+  let list=meFirst(onDuty()); list=[...list.filter(s=>s.id===cur),...list.filter(s=>s.id!==cur)];
   return {t:n+'の担当',band:ctxBand(),body:`<section class="sec"><h2>${n}を開始します。担当を選んでください</h2>
     <p class="sub" id="pw-note">担当を選ぶと、${n}の時間の計測が始まります。選ぶまで、時間は進まず、先の画面にも進めません。</p>
-    <div class="grid g2">${list.map(s=>`<button class="pickc" id="pw-${s.id}" data-a="procwho" data-id="${s.id}"><span class="ava">${esc(s.name[0])}</span><span><b>${esc(s.name)}さん</b><span class="d">${s.id===cur?'成約後の担当':esc(s.kind)}</span></span></button>`).join('')}</div>
+    <div class="grid g2">${list.map(s=>`<button class="pickc" id="pw-${s.id}" data-a="procwho" data-id="${s.id}"><span class="ava">${esc(s.name[0])}</span><span><b>${esc(s.name)}さん</b><span class="d">${s.id===cur?'成約後の担当':s.id===S.me?'このIDの持ち主':esc(s.kind)}</span></span></button>`).join('')}</div>
     ${k==='move'?`<div class="row"><button class="link" id="pw-back" data-a="procback">まだ始めない（手続きの画面に戻る）</button></div>`:''}</section>`};
 },
 survey(){
@@ -715,7 +719,7 @@ function render(){
   if(!S.ready){document.getElementById('tb-t').textContent='店舗管理システム';document.getElementById('app').innerHTML='<p class="sub" style="font-size:16px">データベースに接続しています。数秒お待ちください。</p>';return;}
   const tbl=S.devRole==='table';
   document.getElementById('mgr-label').textContent=tbl?'お知らせ':'店長';
-  document.getElementById('who').textContent=S.shop.demo?'試作用のデータです（本物のお客様・スタッフではありません）':`${S.shop.name||''}（本番の記録）`;
+  document.getElementById('who').textContent=S.shop.demo?'試作用のデータです（本物のお客様・スタッフではありません）':`${S.shop.name||''}（本番の記録）${S.me&&S.staff.some(x=>x.id===S.me)?'　'+staffName(S.me)+'さんのIDでログイン中':''}`;
   document.getElementById('bar-btns').innerHTML=(S.shop.demo?'<button id="demo-reset" data-a="reset">最初に戻す</button>':'')+(tbl?'':'<a id="to-kanri" href="kanri.html">管理画面</a>')+'<button id="logout" data-a="logout">'+(S.shop.demo?'見本店を終わる':'ログアウト')+'</button>';
   const mgr=S.role==='mgr', cust=!mgr&&CUST.includes(S.screen), rsc=!mgr&&RSCREEN.includes(S.screen);
   const v=mgr?viewMgr():(views[S.screen]||views.home)();
@@ -901,7 +905,7 @@ async function pump(){
 }
 function applyFloor(f){
   skew=f.now-Date.now();
-  S.devRole=f.role; S.companies=f.companies||[]; S.staff=f.staff; S.tables=f.tables; S.closed=f.closed; S.resv=f.resv; S.feed=f.feed; S.surveys=f.surveys; S.surveyAvg=f.surveyAvg; S.shop=f.shop; S.ready=true;
+  S.devRole=f.role; S.me=f.me||null; S.companies=f.companies||[]; S.staff=f.staff; S.tables=f.tables; S.closed=f.closed; S.resv=f.resv; S.feed=f.feed; S.surveys=f.surveys; S.surveyAvg=f.surveyAvg; S.shop=f.shop; S.ready=true;
   if(S.role==='staff'&&!['home','resv','resvnew','help','dayend','daystart'].includes(S.screen)){const t=T(); if(!t||(!t.v&&!['recv','type'].includes(S.screen))){S.screen='home'; S.hist=[];}}
   const a=document.activeElement; if(a&&(a.tagName==='INPUT'||a.tagName==='SELECT')) return;
   render();

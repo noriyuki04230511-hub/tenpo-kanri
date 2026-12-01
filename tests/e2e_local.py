@@ -223,6 +223,27 @@ async def run_login(b,tag,w,h,first):
     await pg.fill('#lg-pw',PW2); await pg.click('#lg-go'); await pg.wait_for_selector('#add-table',timeout=15000); print(tag,'new password -> logged in'); await pg.click('#logout'); await pg.wait_for_selector('#lg-id'); await ov(pg,tag,'chg')
     await pg.click('#lg-chg'); await pg.fill('#cg-id','shiken'); await pg.fill('#cg-old',PW2); await pg.fill('#cg-new',PW); await pg.fill('#cg-new2',PW); await pg.screenshot(path=f'/home/claude/a_{tag}_chg.png'); await pg.click('#lg-go'); await pg.wait_for_selector('#lg-msg',timeout=15000)
     print(tag,'login errors',errs); await ctx.close()
+async def run_personal(b,tag,w,h,first):
+    # 個人ごとのID（手元の使い捨てデータベースの試験用。持ち主＝試験 二郎）
+    ctx=await b.new_context(viewport={'width':w,'height':h}); pg=await ctx.new_page(); errs=[]
+    pg.on('pageerror',lambda e:errs.append(str(e)))
+    await pg.route('**/rest/v1/rpc/*',handler); await pg.goto(P); await pg.wait_for_selector('#lg-id')
+    PW='local-test-pass-3'
+    await pg.fill('#lg-id','kojin'); await pg.fill('#lg-pw',PW); await pg.click('#lg-go')
+    if first:
+        await pg.wait_for_selector('#lg-new'); await pg.fill('#lg-new',PW); await pg.fill('#lg-new2',PW); await pg.click('#lg-go')
+    await pg.wait_for_selector('#add-table',timeout=15000)
+    print(tag,'personal: bar',await pg.text_content('#who'),'| first card',await pg.evaluate("document.querySelector('.person .nm').textContent"),'| tag on first',await pg.locator('.person').first.locator('.metag').count(),'| tags',await pg.locator('.metag').count())
+    await ov(pg,tag,'me_home')
+    if await tiles(pg).count()==0: await pg.click('#add-table'); await saved(pg)
+    if await pg.locator('#in-s2').count():
+        await tiles(pg).nth(0).click(); await pg.wait_for_selector('[data-a="recv"], #recv-me-off'); print(tag,'personal: before clock-in note',await pg.locator('#recv-me-off').count()); await pg.click('#role-staff')
+        await pg.click('#in-s2'); await pg.fill('#gs-go','1'); await pg.fill('#gs-gm','1'); await pg.click('#gs-save'); await saved(pg)
+    await tiles(pg).nth(0).click(); await pg.wait_for_selector('[data-a="recv"]')
+    print(tag,'personal: recv first',await pg.evaluate("document.querySelector('[data-a=recv]').id+' / '+document.querySelector('[data-a=recv] .d').textContent"),'| note',await pg.locator('#recv-me-off').count()); await ov(pg,tag,'me_recv')
+    await pg.locator('[data-a="recv"]').first.click(); await pg.click('#type-in_guide'); await pg.click('#p-support'); await pg.click('#serve-end'); await saved(pg)
+    print(tag,'personal: login event with staff',admin("select count(*) from events where action='login.ok' and target_id='kojin' and actor_staff_id=2"),'| visit recv',admin("select reception_staff_id from visits where shop_id=1 order by started_at desc limit 1"))
+    await pg.click('#logout'); await pg.wait_for_selector('#lg-id'); print(tag,'personal errors',errs); await ctx.close()
 async def run_kanri(b,tag,w,h,first):
     ctx=await b.new_context(viewport={'width':w,'height':h}); pg=await ctx.new_page(); errs=[]
     pg.on('pageerror',lambda e:errs.append(str(e)))
@@ -255,15 +276,18 @@ async def run_kanri(b,tag,w,h,first):
     await pg.wait_for_selector('.kpi',timeout=20000); await pg.click('[data-a="days"][data-v="1"]'); await pg.wait_for_timeout(1500)
     print(tag,'manager: kpi',await pg.evaluate("[...document.querySelectorAll('.kpi .v')].map(e=>e.textContent).join(' / ')"),'| shop table',await pg.evaluate("[...document.querySelectorAll('h2')].some(h=>h.textContent==='店舗別')"),'| recent',await pg.evaluate("[...document.querySelectorAll('table')].pop().tBodies[0].rows[0].cells[3].textContent"),'| band',await pg.evaluate("document.querySelector('.band span').textContent"))
     print(tag,'manager prod levels',await pg.evaluate("[...document.querySelectorAll('#prod .tabs2:not(.sm) button')].map(b=>b.textContent).join('/')")); await pg.click('#lv-staff'); print(tag,'manager staff rows',await pg.evaluate("document.querySelector('#mx').tBodies[0].rows.length"))
+    print(tag,'manager ids: pills',await pg.evaluate("[...document.querySelectorAll('#ids .pill')].map(e=>e.textContent).join(' | ')"),'| rows',await pg.evaluate("[...document.querySelectorAll('#ids tbody tr')].map(r=>r.innerText.replace(/\\s+/g,' ')).join(' ; ')"))
+    await pg.locator('#ids').scroll_into_view_if_needed(); await pg.locator('#ids').screenshot(path=f'/home/claude/a_{tag}_kids.png')
     await ov(pg,tag,'kmgr'); print(tag,'kanri errors',errs); await ctx.close()
 async def main():
     async with async_playwright() as p:
         b=await p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox','--allow-file-access-from-files'])
         import os
+        admin("insert into accounts(login_id,kind,shop_id,staff_id) values ('kojin','table',1,2) on conflict do nothing")
         if os.environ.get('KONLY'):
             await run_kanri(b,'t',1280,800,False); await run_kanri(b,'m',390,844,False); await b.close(); return
         if os.environ.get('SKIP'):
-            await run_login(b,'t',1024,768,os.environ.get('SKIP')=='first'); await run_login(b,'m',390,844,False); await run_kanri(b,'t',1280,800,os.environ.get('SKIP')=='first'); await run_kanri(b,'m',390,844,False); print('rpc errors',CALLS['err'][:5]); await b.close(); return
+            await run_login(b,'t',1024,768,os.environ.get('SKIP')=='first'); await run_login(b,'m',390,844,False); await run_personal(b,'t',1024,768,os.environ.get('SKIP')=='first'); await run_personal(b,'m',390,844,False); await run_kanri(b,'t',1280,800,os.environ.get('SKIP')=='first'); await run_kanri(b,'m',390,844,False); print('rpc errors',CALLS['err'][:5]); await b.close(); return
         admin("update accounts set pass_hash=null, pass_set_at=null, failed=0, locked_until=null")
         pg1=await run(b,'t',1024,768)
         admin("select public.app__demo_seed(9000,true)")
@@ -272,6 +296,7 @@ async def main():
         print('device1 sees device2 data: kpi',await pg1.evaluate("[...document.querySelectorAll('.kpi .v')].map(e=>e.textContent).join('/')"))
         print('db: devices',admin("select count(*) from devices"),'visits',admin("select count(*)||' closed '||count(*) filter (where ended_at is not null) from visits"),'events',admin("select count(*) from events"),'surveys',admin("select count(*) from surveys"))
         await run_login(b,'t',1024,768,True); await run_login(b,'m',390,844,False)
+        await run_personal(b,'t',1024,768,True); await run_personal(b,'m',390,844,False)
         await run_kanri(b,'t',1280,800,True); await run_kanri(b,'m',390,844,False)
         print('rpc calls',CALLS['n'],'rpc errors',CALLS['err'][:5])
         await b.close()
