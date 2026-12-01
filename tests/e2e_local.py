@@ -278,12 +278,25 @@ async def run_kanri(b,tag,w,h,first):
     print(tag,'manager prod levels',await pg.evaluate("[...document.querySelectorAll('#prod .tabs2:not(.sm) button')].map(b=>b.textContent).join('/')")); await pg.click('#lv-staff'); print(tag,'manager staff rows',await pg.evaluate("document.querySelector('#mx').tBodies[0].rows.length"))
     print(tag,'manager ids: pills',await pg.evaluate("[...document.querySelectorAll('#ids .pill')].map(e=>e.textContent).join(' | ')"),'| rows',await pg.evaluate("[...document.querySelectorAll('#ids tbody tr')].map(r=>r.innerText.replace(/\\s+/g,' ')).join(' ; ')"))
     await pg.locator('#ids').scroll_into_view_if_needed(); await pg.locator('#ids').screenshot(path=f'/home/claude/a_{tag}_kids.png')
+    # 責任者のIDを2店で持つ人（どちらのIDでも2店を見られる）と、全店用の個人ごとのID
+    async def klogin(i,pw):
+        await pg.click('[data-a="logout"]'); await pg.wait_for_selector('#lg-id'); await pg.fill('#lg-id',i); await pg.fill('#lg-pw',pw); await pg.click('#lg-go'); await pg.wait_for_selector('#lg-new, .kpi',timeout=20000)
+        if await pg.locator('#lg-new').count(): await pg.fill('#lg-new',pw); await pg.fill('#lg-new2',pw); await pg.click('#lg-go'); await pg.wait_for_selector('.kpi',timeout=20000)
+        await pg.wait_for_timeout(800)
+    idrows="[...document.querySelectorAll('#ids tbody tr')].map(r=>r.innerText.replace(/\\s+/g,' ')).join(' ; ')"
+    await klogin('kojin-m2','local-test-pass-4')
+    print(tag,'multi manager (id of shop 2): shop options',await pg.evaluate("[...document.querySelectorAll('#shop-sel option')].map(o=>o.textContent).join('/')"),'| levels',await pg.evaluate("[...document.querySelectorAll('#prod .tabs2:not(.sm) button')].map(b=>b.textContent).join('/')"),'| shop table',await pg.evaluate("[...document.querySelectorAll('h2')].some(h=>h.textContent==='店舗別')"),'| ids',await pg.evaluate(idrows))
+    await ov(pg,tag,'kmulti'); await pg.select_option('#shop-sel',label='試験店2'); await pg.wait_for_timeout(1500)
+    print(tag,'multi manager, shop 2 only: kpi',await pg.evaluate("document.querySelector('.kpi .v').textContent"),'| levels',await pg.evaluate("[...document.querySelectorAll('#prod .tabs2:not(.sm) button')].map(b=>b.textContent).join('/')"),'| ids',await pg.evaluate(idrows))
+    await klogin('kojin-hq','local-test-pass-5')
+    print(tag,'personal hq: shop options',await pg.evaluate("[...document.querySelectorAll('#shop-sel option')].map(o=>o.textContent).join('/')"),'| ids',await pg.evaluate(idrows))
     await ov(pg,tag,'kmgr'); print(tag,'kanri errors',errs); await ctx.close()
 async def main():
     async with async_playwright() as p:
         b=await p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox','--allow-file-access-from-files'])
         import os
         admin("insert into accounts(login_id,kind,shop_id,staff_id) values ('kojin','table',1,2) on conflict do nothing")
+        admin("insert into shops(shop_id,name,area,active,is_demo,opens_at,closes_at) values (2,'試験店2','試験',true,false,'10:00','19:00') on conflict do nothing; insert into accounts(login_id,kind,shop_id,staff_id) values ('kojin-m1','manager',1,1),('kojin-m2','manager',2,1),('kojin-hq','hq',null,1) on conflict do nothing")
         if os.environ.get('KONLY'):
             await run_kanri(b,'t',1280,800,False); await run_kanri(b,'m',390,844,False); await b.close(); return
         if os.environ.get('SKIP'):

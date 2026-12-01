@@ -152,8 +152,8 @@ function detail(row,unit){
 }
 function prodSection(){
   const pr=R.prod; if(!pr) return '';
-  const mgr=R.role==='manager', one=mgr||!!shop;
-  const LV=mgr?[['all','店舗の合計'],['staff','個人']]:[['all',shop?'選んだ店舗の合計':'全体'],['areas','エリア'],['shops','店舗'],['staff','個人']];
+  const mgr=R.role==='manager', mm=mgr&&(R.allShops||[]).length>1&&!shop, one=(mgr&&!mm)||!!shop;
+  const LV=mm?[['all','担当店舗の合計'],['shops','店舗'],['staff','個人']]:mgr?[['all','店舗の合計'],['staff','個人']]:[['all',shop?'選んだ店舗の合計':'全体'],['areas','エリア'],['shops','店舗'],['staff','個人']];
   if(!LV.some(l=>l[0]===lvl)) lvl='all';
   const all={...pr.all,name:LV[0][1]}, rows=lvl==='all'?[]:(pr[lvl]||[]), staff=lvl==='staff', unit=staff?'接客':'来店';
   const sel=pick==null?null:rows.find(r=>pkey(r)===pick)||null; if(!sel) pick=null;
@@ -284,7 +284,7 @@ function render(){
   $('top-r').innerHTML=`<a class="link" href="./">卓の画面へ</a><button class="link" data-a="logout">${demo?'デモを終わる':'ログアウト'}</button>`;
   $('note').innerHTML=demo?'<div class="note">見本データです（本物のお客様・スタッフではありません）。別の端末で「見本店で試す」を操作すると、15秒以内に「見本店」の数字と下の「記録の一覧」に反映されます。</div>':'';
   $('band').innerHTML=`<div class="band"><div class="grp" role="group" aria-label="期間">${[[1,'今日'],[7,'7日間'],[30,'30日間']].map(([d,l])=>`<button data-a="days" data-v="${d}" aria-pressed="${days===d}">${l}</button>`).join('')}</div>
-    ${shops.length>1?`<select id="shop-sel" aria-label="店舗"><option value="">${R.role==='manager'?'':'全店'}</option>${shops.map(s=>`<option value="${s.id}" ${String(s.id)===String(shop)?'selected':''}>${esc(s.name)}</option>`).join('')}</select>`:`<span>${esc(shops[0]?shops[0].name:'')}</span>`}
+    ${shops.length>1?`<select id="shop-sel" aria-label="店舗"><option value="">${R.role==='manager'?'担当店舗の合計':'全店'}</option>${shops.map(s=>`<option value="${s.id}" ${String(s.id)===String(shop)?'selected':''}>${esc(s.name)}</option>`).join('')}</select>`:`<span>${esc(shops[0]?shops[0].name:'')}</span>`}
     <span class="upd">${failed?'通信できませんでした。15秒後にもう一度読み込みます':`${R.from} 〜 ${R.to}　最終更新 ${hm(lastAt)}（15秒ごとに自動更新）`}</span></div>`;
   const ex=t.visits-t.guide, sAll=R.survey;
   const kp=[['来店（組）',t.visits,''],['提案した組',t.proposed,''],['成約した組',t.won,''],['成約率（操作説明を含む）',pv(pct(t.won,t.visits)),'%'],['成約率（操作説明を除く）',pv(pct(t.won,ex)),'%'],['満足度（5点満点）',sAll.n>=5?Math.round((+sAll.service+ +sAll.clarity)/2*10)/10:'—','']];
