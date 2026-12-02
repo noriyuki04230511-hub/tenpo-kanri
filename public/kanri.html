@@ -180,9 +180,18 @@ function timeSection(){
   return `<section class="sec" id="time"><h2>現場の時間の使い方</h2><div class="box">
     <div class="pills"><span class="pill">接客の合計<b>${hr(tot)}</b>時間（${n}組）</span><span class="pill">1組あたり<b>${n?Math.round(tot/n):'—'}</b>分</span><span class="pill">うち操作説明<b>${hr(gm)}</b>時間（${gn}組・${tot?pct(gm,tot):0}%）</span><span class="pill">うち顧客登録・データ移行<b>${hr(pm)}</b>時間（${tot?pct(pm,tot):0}%）</span></div>
     ${tbl(['来店区分','平均（分）','合計時間','割合'],T.map(x=>`<tr><td style="white-space:normal;min-width:112px">${esc(x.label)}<small style="display:block;font-size:12px;color:var(--ink2)">${x.timed}組</small></td><td class="n${x.timed>0&&x.timed<5?' thin':''}">${x.avgMin==null?'—':x.avgMin}</td><td class="n">${hr(x.sumMin||0)}</td><td class="n">${tot?pct(x.sumMin||0,tot)+'%':'—'}</td></tr>`),[1,2,3])}
-    <p class="sub">時間は、受付を押してから卓が空くまでです。顧客登録・データ移行の時間は、その内数です（顧客登録 ${p.setupN||0}件・平均${p.setupAvg==null?'—':p.setupAvg}分、データ移行 ${p.moveN||0}件・平均${p.moveAvg==null?'—':p.moveAvg}分）。進行中の接客は含みません。${long?`4時間を超えた記録・日付が変わって自動で区切った記録が合わせて${long}件あり、終了の押し忘れとして時間の集計から除いています。`:''}組が5未満の平均は灰色（参考値）です。</p></div></section>`;
+    <p class="sub">時間は、受付を押してから卓が空くまでです。顧客登録・データ移行の時間は、その内数です（顧客登録 ${p.setupN||0}件・平均${p.setupAvg==null?'—':p.setupAvg}分、データ移行 ${p.moveN||0}件・平均${p.moveAvg==null?'—':p.moveAvg}分）。進行中の接客は含みません。${p.fixN?`完了時刻を修正した手続きが${p.fixN}件あります（下の履歴を参照）。`:''}${long?`4時間を超えた記録・日付が変わって自動で区切った記録が合わせて${long}件あり、終了の押し忘れとして時間の集計から除いています。`:''}組が5未満の平均は灰色（参考値）です。</p></div></section>`;
 }
 
+function fixSection(){
+  const L=R.fixes||[]; if(!L.length) return '';
+  const multi=new Set(L.map(x=>x.shop)).size>1, mn=(a,b)=>Math.round((a-b)/60000);
+  return `<section class="sec" id="fixes"><h2>完了時刻の修正の履歴（手続きの完了の押し忘れ）</h2><div class="box">
+    <div class="pills"><span class="pill">修正した手続き<b>${L.length}</b>件</span><span class="pill">短くした時間の合計<b>${L.reduce((a,x)=>a+Math.max(0,mn(x.pressed,x.s)-mn(x.e,x.s)),0)}</b>分</span></div>
+    ${tbl(['修正した日時',...(multi?['店舗']:[]),'卓・手続き','開始','押した時刻','直した完了時刻','所要（直す前→後）','直した人','手続きの担当'],L.map(x=>`<tr><td class="num">${md(x.at)} ${hm(x.at)}</td>${multi?`<td>${esc(x.shop)}</td>`:''}<td>${esc(x.tbl)}・${x.kind==='move'?'データ移行':'顧客登録'}${x.n>1?`<small style="display:block;font-size:12px;color:var(--ink2)">修正${x.n}回（最後の内容）</small>`:''}</td><td class="num">${hm(x.s)}</td><td class="num">${hm(x.pressed)}</td><td class="num">${hm(x.e)}</td><td class="num">${mn(x.pressed,x.s)}分 → ${mn(x.e,x.s)}分</td><td>${esc(x.by||'—')}</td><td>${esc(x.staff||'—')}</td></tr>`),[])}
+    <p class="sub">卓の画面で「完了を押し忘れた（時刻を指定して完了）」「完了時刻を直す」を使った手続きの一覧です（選んだ期間の来店・新しい順50件）。手続きの時間の集計には、直した後の時刻を使います。直すたびの内容は、操作の記録にも残ります。</p>
+  </div></section>`;
+}
 function actSection(){
   const A=R.act; if(!A||!A.all) return '';
   const a=A.all, sm=x=>`<small style="display:block;font-size:12px;color:var(--ink2)">${x}</small>`;
@@ -301,6 +310,7 @@ function render(){
     <p class="sub">成約率と満足度を必ず並べて見ます。成約率だけが高く満足度が低い店舗は、売り方を確認する対象です。</p></div></section>`:''}
   ${prodSection()}
   ${timeSection()}
+  ${fixSection()}
   ${goalSection()}
   ${actSection()}
   ${chart?`<section class="sec"><h2>日別の推移</h2><div class="box">${chart}</div></section>`:''}

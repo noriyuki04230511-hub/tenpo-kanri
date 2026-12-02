@@ -441,7 +441,7 @@ function stepIndex(){
   if(sc==='recv') return 0; if(sc==='type') return 1;
   if(['mode','cust','custdone','staffhear'].includes(sc)) return 2;
   if(sc==='pick') return S.afterPick?4:3; if(sc==='serve') return 3;
-  if(sc==='after'||sc==='procwho') return 4; return 5;
+  if(sc==='after'||sc==='procwho'||sc==='procfix') return 4; return 5;
 }
 const crumbs=()=>{const i=stepIndex();return `<div class="crumbs" aria-label="進み具合">${STEPS.map((s,n)=>(n===i?`<b>${s}</b>`:`<span>${s}</span>`)+(n<STEPS.length-1?'<span aria-hidden="true">›</span>':'')).join('')}</div>`};
 function ctxBand(){
@@ -619,10 +619,12 @@ after(){
   const v=V(), sg=seg(v);
   const timer=(k,n)=>{const x=v[k], m=x.s&&!x.e?mins(x.s):0, over=m>=30;
     const body=x.none?`<p class="sub" style="font-size:16px">${n}はありません</p>`
-      :x.e?`<div class="timer done">${ring(1,1,66)}<span><span class="big">${Math.round((x.e-x.s)/M)}</span><span class="u">分で完了</span></span></div>`
+      :x.e?`<div class="timer done">${ring(1,1,66)}<span><span class="big">${Math.round((x.e-x.s)/M)}</span><span class="u">分で完了（${hm(x.s)}〜${hm(x.e)}）</span></span></div>
+        ${x.fx?`<p class="sub" id="${k}-fx">完了時刻を修正済み：押した時刻 ${hm(x.fx.from)} → 完了 ${hm(x.e)}（直した人：${esc(staffName(x.fx.by))}さん）</p>`:''}
+        <div class="row"><button class="link" id="${k}-fix" data-a="tfix" data-v="${k}">完了時刻を直す（押し忘れたとき）</button></div>`
       :x.s?`<div class="timer ${over?'over':''}">${ring(m,30,66)}<span><span class="big">${m}</span><span class="u">分経過${over?'（30分を超えています）':''}</span></span></div>`
       :`<p class="sub" style="font-size:16px">まだ始めていません</p>`;
-    const btn=x.e||x.none?'':x.s?`<button class="btn blue" id="${k}-end" data-a="tend" data-v="${k}">${n}を完了</button>`
+    const btn=x.e||x.none?'':x.s?`<button class="btn blue" id="${k}-end" data-a="tend" data-v="${k}">${n}を完了</button><button class="link" id="${k}-late" data-a="tfix" data-v="${k}">完了を押し忘れた（時刻を指定して完了）</button>`
       :`<button class="btn line" id="${k}-start" data-a="tstart" data-v="${k}">${n}を始める</button>${k==='move'?`<button class="link" id="move-none" data-a="movenone">データ移行なし</button>`:''}`;
     return `<section class="box"><h2>${n}</h2>${x.s&&x.by?`<p class="sub" id="${k}-by" style="font-size:15px">担当：${esc(staffName(x.by))}さん</p>`:''}${body}${btn?`<div class="row">${btn}</div>`:''}
       <p class="sub">30分を過ぎると店長の画面に知らせ、その後は15分ごとに知らせます。</p></section>`};
@@ -641,6 +643,20 @@ procwho(){
     <p class="sub" id="pw-note">担当を選ぶと、${n}の時間の計測が始まります。選ぶまで、時間は進まず、先の画面にも進めません。</p>
     <div class="grid g2">${list.map(s=>`<button class="pickc" id="pw-${s.id}" data-a="procwho" data-id="${s.id}"><span class="ava">${esc(s.name[0])}</span><span><b>${esc(s.name)}さん</b><span class="d">${s.id===cur?'成約後の担当':s.id===S.me?'このIDの持ち主':esc(s.kind)}</span></span></button>`).join('')}</div>
     ${k==='move'?`<div class="row"><button class="link" id="pw-back" data-a="procback">まだ始めない（手続きの画面に戻る）</button></div>`:''}</section>`};
+},
+procfix(){
+  const v=V(), f=S.pf, k=f&&f.k==='move'?'move':'setup', x=v&&v[k]; if(!f||!x||!x.s) return views.after();
+  const n=k==='move'?'データ移行':'顧客登録', done=!!x.e, m=mins(x.s);
+  return {t:n+'の完了時刻',band:ctxBand(),body:`<section class="box" style="max-width:640px"><h2>${done?`${n}の完了時刻を直します`:`${n}を、時刻を指定して完了にします`}</h2>
+    ${f.late?`<p class="sub" id="pf-late" style="color:var(--red);font-weight:600">開始から${m}分たっています。完了を押し忘れていた場合は、実際に終わった時刻を入れてください。</p>`:''}
+    <p class="sub" id="pf-note">開始 ${hm(x.s)}${x.by?`（担当：${esc(staffName(x.by))}さん）`:''}${done?`　いまの完了時刻 ${hm(x.e)}`:''}。実際に${n}が終わった時刻を入れます。直す前の時刻・直した時刻・直した人は履歴に残り、店舗責任者の管理画面にも表示されます。</p>
+    <label for="pf-time">実際に終わった時刻<input type="time" id="pf-time" data-g="pf" data-f="t" value="${esc(f.t||'')}"></label>
+    <h3 style="margin:20px 0 8px;font-size:15px">直した人を選びます</h3>
+    <div class="grid g2">${meFirst(onDuty()).map(p=>`<button class="pickc ${f.by===p.id?'keep':''}" id="pf-by-${p.id}" data-a="pfby" data-id="${p.id}" aria-pressed="${f.by===p.id}"><span class="ava">${esc(p.name[0])}</span><span><b>${esc(p.name)}さん</b><span class="d">${f.by===p.id?'選択中':p.id===S.me?'このIDの持ち主':esc(p.kind)}</span></span></button>`).join('')}</div>
+    ${f.err?`<p class="err" id="pf-err" role="alert">${esc(f.err)}</p>`:''}
+    <div class="row" style="gap:12px;flex-wrap:wrap;margin-top:16px"><button class="btn line" id="pf-cancel" data-a="pfcancel">やめる（手続きの画面に戻る）</button>
+      ${!done?`<button class="btn line" id="pf-now" data-a="pfnow">いまの時刻（${hm(now())}）で完了する</button>`:''}
+      <button class="btn" id="pf-save" data-a="pfsave">この時刻で完了にする${CHEV}</button></div></section>`};
 },
 survey(){
   const d=S.draft;
@@ -755,7 +771,7 @@ async function loadProgress(id){
 function saveHearing(){const v=V(); v.h={...S.draft,extra:S.draft.extra||[]}; v.phase='ready';
   S.feed.unshift({at:now(),text:`${T().name}　${v.h.age}　ご用件：${v.h.purpose||'未記入'}`});}
 const toggle=(c,val)=>{c=c||[]; return c.includes(val)?c.filter(x=>x!==val):[...c,val];};
-const SNAP=['table','recv','type','hear','shdone','pick','change','won','go','rnew','procwho'];
+const SNAP=['table','recv','type','hear','shdone','pick','change','won','go','rnew','procwho','tfix'];
 const A={
  role(d){S.role=d.v;},
  tab(d){ if(d.v==='mgr'){S.role='mgr';return;} S.role='staff';
@@ -843,7 +859,21 @@ const A={
  won(){const v=V(); if(!anyWon(v)) return; v.phase='after'; v.result='won'; S.changing=true; S.afterPick=true; S.screen='pick';},
  end(){if(anyWon(V())) return; closeVisit('lost');},
  tstart(d){const v=V(); if(v[d.v].s) return; S.procK=d.v; S.screen='procwho';},
- tend(d){V()[d.v].e=now(); autoSurvey();},
+ tend(d){const x=V()[d.v]; if(!x.s||x.e) return; if(mins(x.s)>=30){snap(); S.pf={k:d.v,t:'',by:null,err:'',late:true}; S.screen='procfix'; return;} x.e=now(); autoSurvey();},
+ tfix(d){const v=V(), x=v&&v[d.v]; if(!x||!x.s||x.none) return; S.pf={k:d.v,t:x.e?hm(x.e):'',by:null,err:'',late:false}; S.screen='procfix';},
+ pfby(d){if(S.pf){S.pf.by=d.id; S.pf.err='';}},
+ pfcancel(){S.pf=null; S.hist.pop(); S.screen='after';},
+ pfnow(){const f=S.pf, v=V(); if(!f||!v) return; const x=v[f.k]; S.pf=null; S.hist.pop(); S.screen='after'; if(x.s&&!x.e){x.e=now(); pushVisit(v); autoSurvey();}},
+ pfsave(){const f=S.pf, v=V(); if(!f||!v) return; const x=v[f.k];
+   if(!/^\d{2}:\d{2}$/.test(f.t||'')){f.err='実際に終わった時刻を入れてください。';return;}
+   if(!f.by||!onDuty().some(p=>p.id===f.by)){f.err='直した人を選んでください。';return;}
+   const d=new Date(now()); d.setHours(+f.t.slice(0,2),+f.t.slice(3,5),0,0); let t=d.getTime();
+   if(t<x.s&&hm(t)===hm(x.s)) t=x.s;
+   if(t<x.s){f.err=`開始（${hm(x.s)}）より後の時刻にしてください。`;return;}
+   if(t>now()){f.err=`まだ来ていない時刻です。いまは ${hm(now())} です。`;return;}
+   if(x.e&&hm(t)===hm(x.e)){f.err='いまの完了時刻と同じです。直す必要がなければ「やめる」を押してください。';return;}
+   const from=x.fx?x.fx.from:(x.e||now());
+   x.fx={from,at:now(),by:f.by}; x.e=t; S.pf=null; S.hist.pop(); S.screen='after'; pushVisit(v); autoSurvey();},
  movenone(){V().move.none=true; autoSurvey();},
  sv(d){S.draft[d.k]=d.n?+d.n:d.v;},
  svdone(d){ const ok=d.v==='send', f=S.draft; if(ok) S.surveys++; V().survey=true;
@@ -866,6 +896,7 @@ document.addEventListener('click',e=>{const el=e.target.closest('[data-a]'); if(
   if(VSYNC.includes(a)){const v=V(); if(v) pushVisit(v);}
   render(); if(S.screen+S.role!==before) window.scrollTo(0,0);});
 function field(e){const d=e.target.dataset; if(d&&d.f&&d.g==='gs'){if(!S.gs) return; const x=e.target.value.replace(/\D/g,'').slice(0,3); if(x!==e.target.value) e.target.value=x; S.gs.v[d.f]=x; return;}
+  if(d&&d.f&&d.g==='pf'){if(S.pf){S.pf[d.f]=e.target.value; S.pf.err='';} return;}
   if(d&&d.f&&d.g==='de'){if(!S.de) return; const x=e.target.value.replace(/\D/g,'').slice(0,4); if(x!==e.target.value) e.target.value=x; S.de.v[d.f]=x; return;}
   if(d&&d.f){(d.g==='rf'?S.rf:S.help)[d.f]=e.target.value; if(d.f==='co'&&e.type==='change'){S.help.err=''; render(); const x=document.getElementById('help-co-other'); if(x) x.focus();}}}
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&MD&&!MD.busy){MD=null; MV++; render();}});
