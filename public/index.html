@@ -211,6 +211,8 @@ td.n{text-align:right;font-family:var(--num);font-size:19px;color:var(--blue)} t
 .chip.done{border-color:var(--ok);color:var(--ok)}
 .chip.noshow{border-color:var(--red);color:var(--red)}
 .okmsg{color:var(--ok);font-size:14.5px;font-weight:500}
+.note{background:#eef4ff;border:1px solid var(--blue);color:var(--ink);padding:10px 14px;font-size:15px;line-height:1.6;margin:0}
+.tile .od{color:var(--blue);font-weight:600}
 .err{color:var(--red);font-size:14px}
 input[type=date],input[type=time]{font:inherit;min-height:50px;border:1px solid var(--line);border-radius:4px;padding:8px 14px;background:#fff;color:var(--ink);width:100%}
 body.cust-mode{background:var(--surface);padding-bottom:0}
@@ -343,6 +345,11 @@ const staffName=id=>{const s=S.staff.find(x=>x.id===id);return s?s.name:'—'};
 const typeOf=k=>TYPES.find(x=>x.k===k);
 const onDuty=()=>S.staff.filter(s=>s.inAt&&!s.outAt);
 const seg=v=>v.segs[v.segs.length-1];
+/* 端末をまたぐ引き継ぎ：最後に保存したのが別の端末か（15分以内） */
+const otherDev=v=>!!(v&&v.rd&&DEV&&v.rd!==DEV.device&&v.ru&&now()-v.ru<15*60000);
+const VSCR=['mode','staffhear','pick','serve','after','procwho','procfix','takeover'];
+const runningProc=v=>['setup','move'].find(k=>v[k]&&v[k].s&&!v[k].e&&!v[k].none);
+const curOwner=v=>{const k=runningProc(v); return k?v[k].by:v.segs.length?seg(v).sid:v.recv;};
 const qn=(g,k)=>(g.q&&+g.q[k])||1; /* 獲得の件数。入力がなければ1 */
 const wq=g=>g.w.reduce((a,k)=>a+qn(g,k),0);
 /* 押し間違いの取り消し。消す前に必ず「このデータは残りません」を出す */
@@ -432,7 +439,7 @@ function tile(t,mini){
       <span class="who">${esc(r.purpose)}<br><span>担当</span> ${r.staff?esc(staffName(r.staff)):'未定'}　<span>予約番号</span> ${esc(r.no)}</span>
       ${mini?'':'<span style="color:var(--blue);font-size:14px">来店されたらタップして受付</span>'}</span>`:`<span class="hd"><span>卓<b>${esc(tnum(t))}</b></span><span>${st.l}</span></span>
     <span class="bd">${v?`<span class="mid">${st.since?ring(mins(st.since),30,54):''}<span><span class="big">${st.since?mins(st.since):mins(v.at)}<small>分</small></span><br><span class="cap">${st.cap||'来店から'}</span></span></span>
-      <span class="who">${esc(typeOf(v.type).n)}<br><span>受付</span> ${esc(staffName(v.recv))}　<span>担当</span> ${v.segs.length?esc(staffName(seg(v).sid)):'未定'}</span>`
+      <span class="who">${esc(typeOf(v.type).n)}<br><span>受付</span> ${esc(staffName(v.recv))}　<span>担当</span> ${v.segs.length?esc(staffName(seg(v).sid)):'未定'}${otherDev(v)?'<br><span class="od">別の端末で操作中</span>':''}</span>`
     :`<span>${mini?'空いています':'受付を始める'}</span>`}</span>`;
   return mini?`<div class="tile ${cls}">${inner}</div>`:`<button class="tile ${cls}" id="table-${t.id}" data-a="table" data-id="${t.id}">${inner}</button>`;
 }
@@ -441,7 +448,8 @@ function stepIndex(){
   if(sc==='recv') return 0; if(sc==='type') return 1;
   if(['mode','cust','custdone','staffhear'].includes(sc)) return 2;
   if(sc==='pick') return S.afterPick?4:3; if(sc==='serve') return 3;
-  if(sc==='after'||sc==='procwho'||sc==='procfix') return 4; return 5;
+  if(sc==='after'||sc==='procwho'||sc==='procfix') return 4;
+  if(sc==='takeover'){const v=V(); return !v?0:v.phase==='hearing'?2:v.phase==='after'?4:3;} return 5;
 }
 const crumbs=()=>{const i=stepIndex();return `<div class="crumbs" aria-label="進み具合">${STEPS.map((s,n)=>(n===i?`<b>${s}</b>`:`<span>${s}</span>`)+(n<STEPS.length-1?'<span aria-hidden="true">›</span>':'')).join('')}</div>`};
 function ctxBand(){
@@ -624,7 +632,7 @@ after(){
         <div class="row"><button class="link" id="${k}-fix" data-a="tfix" data-v="${k}">完了時刻を直す（押し忘れたとき）</button></div>`
       :x.s?`<div class="timer ${over?'over':''}">${ring(m,30,66)}<span><span class="big">${m}</span><span class="u">分経過${over?'（30分を超えています）':''}</span></span></div>`
       :`<p class="sub" style="font-size:16px">まだ始めていません</p>`;
-    const btn=x.e||x.none?'':x.s?`<button class="btn blue" id="${k}-end" data-a="tend" data-v="${k}">${n}を完了</button><button class="link" id="${k}-late" data-a="tfix" data-v="${k}">完了を押し忘れた（時刻を指定して完了）</button>`
+    const btn=x.e||x.none?'':x.s?`<button class="btn blue" id="${k}-end" data-a="tend" data-v="${k}">${n}を完了</button><button class="btn line" id="${k}-swap" data-a="pswap" data-v="${k}">担当を交代する</button><button class="link" id="${k}-late" data-a="tfix" data-v="${k}">完了を押し忘れた（時刻を指定して完了）</button>`
       :`<button class="btn line" id="${k}-start" data-a="tstart" data-v="${k}">${n}を始める</button>${k==='move'?`<button class="link" id="move-none" data-a="movenone">データ移行なし</button>`:''}`;
     return `<section class="box"><h2>${n}</h2>${x.s&&x.by?`<p class="sub" id="${k}-by" style="font-size:15px">担当：${esc(staffName(x.by))}さん</p>`:''}${body}${btn?`<div class="row">${btn}</div>`:''}
       <p class="sub">30分を過ぎると店長の画面に知らせ、その後は15分ごとに知らせます。</p></section>`};
@@ -638,11 +646,29 @@ after(){
 },
 procwho(){
   const v=V(), k=S.procK==='move'?'move':'setup', n=k==='move'?'データ移行':'顧客登録', cur=seg(v).sid;
+  if(S.swap&&v[k].s&&!v[k].e){const by=v[k].by; const ls=meFirst(onDuty());
+    return {t:n+'の担当の交代',band:ctxBand(),body:`<section class="sec"><h2>${n}の担当を交代します。新しい担当を選んでください</h2>
+    <p class="sub" id="pw-note">いまの担当：${esc(staffName(by))}さん（${hm(v[k].s)}に開始・${mins(v[k].s)}分経過）。時間の計測はそのまま続きます。交代した人と時刻は操作の記録に残ります。</p>
+    <div class="grid g2">${ls.map(s=>`<button class="pickc ${s.id===by?'keep':''}" id="pw-${s.id}" data-a="procwho" data-id="${s.id}"><span class="ava">${esc(s.name[0])}</span><span><b>${esc(s.name)}さん</b><span class="d">${s.id===by?'いまの担当（交代しない）':s.id===S.me?'このIDの持ち主':esc(s.kind)}</span></span></button>`).join('')}</div>
+    <div class="row"><button class="link" id="pw-back" data-a="procback">交代しない（手続きの画面に戻る）</button></div></section>`};}
   let list=meFirst(onDuty()); list=[...list.filter(s=>s.id===cur),...list.filter(s=>s.id!==cur)];
   return {t:n+'の担当',band:ctxBand(),body:`<section class="sec"><h2>${n}を開始します。担当を選んでください</h2>
     <p class="sub" id="pw-note">担当を選ぶと、${n}の時間の計測が始まります。選ぶまで、時間は進まず、先の画面にも進めません。</p>
     <div class="grid g2">${list.map(s=>`<button class="pickc" id="pw-${s.id}" data-a="procwho" data-id="${s.id}"><span class="ava">${esc(s.name[0])}</span><span><b>${esc(s.name)}さん</b><span class="d">${s.id===cur?'成約後の担当':s.id===S.me?'このIDの持ち主':esc(s.kind)}</span></span></button>`).join('')}</div>
     ${k==='move'?`<div class="row"><button class="link" id="pw-back" data-a="procback">まだ始めない（手続きの画面に戻る）</button></div>`:''}</section>`};
+},
+takeover(){
+  const t=T(), v=V(); if(!v) return views.home();
+  const k=runningProc(v), own=curOwner(v), st=tableState(t), ago=v.ru?Math.max(0,Math.round((now()-v.ru)/60000)):null;
+  const canChg=!!k||['serving','after'].includes(v.phase);
+  const chgLabel=k?`${k==='move'?'データ移行':'顧客登録'}の担当を代わって続ける`:'接客の担当を代わって続ける';
+  return {t:'引き継ぎ',band:ctxBand(),body:`<section class="box" style="max-width:720px"><h2>この卓は、別の端末で操作していました</h2>
+    <dl class="memo" id="tk-info"><dt>いまの段階</dt><dd>${esc(st.l)}</dd><dt>いまの担当</dt><dd>${own?esc(staffName(own))+'さん':'未定'}</dd><dt>最後の操作</dt><dd>${v.ru?`${hm(v.ru)}（${ago}分前）`:'不明'}</dd></dl>
+    <p class="sub">この端末で続けると、これからはこの端末の操作が記録になります。前の端末の画面は、数秒でいまの段階に自動で切り替わります。両方の端末で同時に操作した場合は、先に保存した方を残し、後の操作は「反映していません」と表示します。</p>
+    <div class="grid" style="gap:12px">
+      <button class="btn" id="tk-go" data-a="tkgo">この端末で続ける（担当はそのまま）${CHEV}</button>
+      ${canChg?`<button class="btn line" id="tk-chg" data-a="tkchg">${chgLabel}</button>`:''}
+      <button class="link" id="tk-home" data-a="home">卓の一覧に戻る</button></div></section>`};
 },
 procfix(){
   const v=V(), f=S.pf, k=f&&f.k==='move'?'move':'setup', x=v&&v[k]; if(!f||!x||!x.s) return views.after();
@@ -748,10 +774,17 @@ function render(){
   document.getElementById('tb-l').innerHTML=flow&&S.hist.length?`<button class="link" id="go-back" data-a="back">${BACK}1つ前に戻る</button>`:cust?'<span class="sub">お客様用の画面</span>':'';
   document.getElementById('tb-r').innerHTML=(flow?`<button class="link" id="go-home" data-a="home">卓の一覧</button>`:'')+`<span class="clock num">${hm(now())}</span>`;
   document.getElementById('band').innerHTML=v.band||'';
-  document.getElementById('app').innerHTML=v.body;
+  const nt=S.note&&!mgr&&(S.note.tid===null?S.screen==='home':S.note.tid===S.tid)?`<p class="note" id="sync-note" role="status">${S.note.txt}</p>`:'';
+  document.getElementById('app').innerHTML=nt+v.body;
   document.getElementById('act').innerHTML=v.act||'';
 }
 
+/* 接客の段階に合った画面を開く（卓をタップしたとき・別の端末で進んだとき） */
+function openVisit(){const v=V(); if(!v){S.screen='home'; return;} S.changing=false; S.afterPick=false; S.swap=false;
+  if(v.phase==='hearing'){S.draft={};S.step=0;S.screen=typeOf(v.type).inbound?'mode':'staffhear';return;}
+  if(v.phase==='after'&&seg(v).stage!=='after'){S.changing=true;S.afterPick=true;S.screen='pick';return;}
+  S.screen={ready:'pick',serving:'serve',after:'after'}[v.phase]||'type';
+  if(v.phase==='after'&&!v.setup.s){S.procK='setup'; S.screen='procwho';}}
 function closeVisit(result){const t=T(),v=t.v; v.result=result==='lost'?'lost':(v.result||result); S.closed.push(v); t.v=null;
   if(v.rid){const r=RV(v.rid); if(r){r.st='done'; r.tid=null;}} if(t.auto) S.tables=S.tables.filter(x=>x!==t);
   pushVisit(v,true); S.screen='home'; S.changing=false; S.afterPick=false; S.hist=[];}
@@ -796,7 +829,7 @@ const A={
    if(!(d&&d.sure)){const c0=V(); if(c0){const p0=JSON.parse(h[h.length-1]), t0=(p0.tables||[]).find(x=>x.id===S.tid), o0=t0&&t0.v; if(!o0||o0.id!==c0.id){MD={k:'void',id:'',n:''}; MV++; return;}}}
    const role=S.role, cur=V(), tid=S.tid; S={...JSON.parse(h.pop()),hist:h,role};
    const t=S.tables.find(x=>x.id===tid), old=t&&t.v;
-   if(cur&&(!old||old.id!==cur.id)) rpcQ('app_save_visit',{p_visit:{id:cur.id,void:true}});
+   if(cur&&(!old||old.id!==cur.id)) rpcQ('app_save_visit',{p_visit:{id:cur.id,void:true,rev:cur.rev}});
    else if(old) pushVisit(old);},
  go(d){S.screen=d.v;},
  clockin(d){const s=S.staff.find(s=>s.id===d.id); if(!s||(s.inAt&&s.gl)||s.outAt) return; S.gs={id:d.id,v:{go:'',gm:''},err:''}; S.screen='daystart'; S.hist=[];},
@@ -823,12 +856,16 @@ const A={
    S.gs={id:'h'+id,v:{go:'',gm:''},err:''}; S.screen='daystart'; S.hist=[];},
  addtable(){const id=uuid(), n=Math.max(0,...S.tables.map(t=>+String(t.name).replace(/\D/g,'')||0))+1; S.tables.push({id,name:'卓'+n,v:null}); rpcQ('app_table',{p_op:'add',p_id:id});},
  rmtable(){for(let i=S.tables.length-1;i>=0;i--){if(!S.tables[i].v&&!S.tables[i].auto){const id=S.tables[i].id; S.tables.splice(i,1); rpcQ('app_table',{p_op:'remove',p_id:id}); break;}}},
- table(d){S.tid=d.id; const v=V(); S.changing=false; S.afterPick=false;
+ table(d){S.tid=d.id; const v=V(); S.changing=false; S.afterPick=false; S.swap=false;
    if(!v){S.recvId=null;S.screen='recv';return;}
-   if(v.phase==='hearing'){S.draft={};S.step=0;S.screen=typeOf(v.type).inbound?'mode':'staffhear';return;}
-   if(v.phase==='after'&&seg(v).stage!=='after'){S.changing=true;S.afterPick=true;S.screen='pick';return;}
-   S.screen={ready:'pick',serving:'serve',after:'after'}[v.phase]||'type';
-   if(v.phase==='after'&&!v.setup.s){S.procK='setup'; S.screen='procwho';}},
+   if(v.rd&&DEV&&v.rd!==DEV.device){S.hist=[]; S.screen='takeover'; return;}
+   openVisit();},
+ tkgo(){S.hist=[]; openVisit();},
+ tkchg(){const v=V(); if(!v) return; S.hist=[]; const k=runningProc(v);
+   if(k){S.procK=k; S.swap=true; S.screen='procwho'; return;}
+   if(['serving','after'].includes(v.phase)){S.changing=true; S.afterPick=false; S.screen='pick'; return;}
+   openVisit();},
+ pswap(d){const v=V(), x=v&&v[d.v]; if(!x||!x.s||x.e) return; S.procK=d.v; S.swap=true; S.screen='procwho';},
  recv(d){S.recvId=d.id; S.screen='type';},
  type(d){const ty=typeOf(d.v);
    T().v={id:uuid(),tid:S.tid,recv:S.recvId,type:d.v,at:now(),phase:'hearing',by:null,h:null,segs:[],setup:{},move:{}};
@@ -848,9 +885,11 @@ const A={
    if(!after) v.phase='serving';
    const first=S.afterPick; S.changing=false; S.afterPick=false; S.screen=after?'after':'serve';
    if(after&&first&&!v.setup.s){S.procK='setup'; S.screen='procwho';}},
- procwho(d){const v=V(), k=S.procK==='move'?'move':'setup'; if(!v||v[k].s||v[k].none) {S.screen='after'; return;}
+ procwho(d){const v=V(), k=S.procK==='move'?'move':'setup';
+   if(S.swap){S.swap=false; const x=v&&v[k]; if(x&&x.s&&!x.e&&d.id!==x.by) x.by=d.id; S.screen='after'; return;}
+   if(!v||v[k].s||v[k].none) {S.screen='after'; return;}
    v[k]={s:now(),by:d.id}; S.screen='after';},
- procback(){S.screen='after';},
+ procback(){S.swap=false; S.screen='after';},
  prop(d){const s=seg(V()); if(s.p.includes(d.v)){s.p=s.p.filter(x=>x!==d.v); s.w=s.w.filter(x=>x!==d.v); if(s.q) delete s.q[d.v];} else s.p.push(d.v);},
  win(d){const s=seg(V()); if(s.w.includes(d.v)){s.w=s.w.filter(x=>x!==d.v); if(s.q) delete s.q[d.v];} else {s.w.push(d.v); if(!s.p.includes(d.v)) s.p.push(d.v);}},
  qty(d){const s=seg(V()); if(!s.w.includes(d.v)) return; const n=Math.max(1,Math.min(20,qn(s,d.v)+(+d.d))); s.q=s.q||{}; if(n>1) s.q[d.v]=n; else delete s.q[d.v];},
@@ -892,7 +931,7 @@ const A={
 document.addEventListener('click',e=>{const el=e.target.closest('[data-a]'); if(!el||el.disabled) return; const a=el.dataset.a, f=A[a]; if(!f) return;
   if(START.includes(a)){f(el.dataset);return;}
   if(!S.ready) return;
-  const before=S.screen+S.role; if(SNAP.includes(a)) snap(); f(el.dataset);
+  S.note=null; const before=S.screen+S.role; if(SNAP.includes(a)) snap(); f(el.dataset);
   if(VSYNC.includes(a)){const v=V(); if(v) pushVisit(v);}
   render(); if(S.screen+S.role!==before) window.scrollTo(0,0);});
 function field(e){const d=e.target.dataset; if(d&&d.f&&d.g==='gs'){if(!S.gs) return; const x=e.target.value.replace(/\D/g,'').slice(0,3); if(x!==e.target.value) e.target.value=x; S.gs.v[d.f]=x; return;}
@@ -906,7 +945,7 @@ setInterval(()=>{if(!DEV) return; const a=document.activeElement; if(a&&(a.tagNa
 /* ---------- データベースとのやり取り ---------- */
 /* 下の鍵は「公開用の鍵」で、画面に置く前提のもの。これだけでは表を読めず、登録済みの端末として入口の関数を呼べるだけ */
 const CFG={url:'https://egpibhkwemssnanalfoh.supabase.co/rest/v1',key:'sb_publishable_1WSi5i6QZa7AJz-KnNG_1A_-7WVhZfd'};
-const VSYNC=['type','hear','qnext','shdone','pick','prop','win','qty','act','won','procwho','tend','movenone'];
+const VSYNC=['tkgo','type','hear','qnext','shdone','pick','prop','win','qty','act','won','procwho','tend','movenone'];
 let DEV=null, Q=[], busy=false, lastErr=false;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const uuid=()=>(crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=crypto.getRandomValues(new Uint8Array(1))[0]&15;return (c==='x'?r:(r&3|8)).toString(16)}));
@@ -930,7 +969,7 @@ function pushVisit(v,closed){const p=JSON.parse(JSON.stringify(v)); if(closed) p
 async function pump(){
   if(busy||!Q.length||!DEV) return; busy=true; net();
   while(Q.length){const q=Q[0];
-    try{const f=await call(q.fn,{p_device:DEV.device,p_secret:DEV.secret,...q.args}); Q.shift(); store.set('tk_q',Q); lastErr=false; if(f&&f.error){console.error(q.fn,f.error); setTimeout(poll,200);} else if(!Q.length) applyFloor(f);}
+    try{const f=await call(q.fn,{p_device:DEV.device,p_secret:DEV.secret,...q.args}); Q.shift(); store.set('tk_q',Q); lastErr=false; if(f&&f.conflict){Q=Q.filter(x=>x.key!=='v:'+f.conflict); store.set('tk_q',Q); applyFloor(f,f.conflict);} else if(f&&f.error){console.error(q.fn,f.error); setTimeout(poll,200);} else if(!Q.length) applyFloor(f);}
     catch(e){
       if(e.status>=400&&e.status<500){console.error(q.fn,e.body); Q.shift(); store.set('tk_q',Q); if(String(e.body).includes('device_not_registered')){busy=false; return reenroll();} saveRefused(q.fn,String(e.body)); setTimeout(poll,200);}
       else{lastErr=true; net(); await sleep(4000);}
@@ -938,9 +977,15 @@ async function pump(){
   }
   busy=false; net();
 }
-function applyFloor(f){
+function applyFloor(f,conf){
+  const cv=V(), cid=cv&&cv.id, crev=cv&&cv.rev, csc=S.screen, ctid=S.tid;
   skew=f.now-Date.now();
   S.devRole=f.role; S.me=f.me||null; S.companies=f.companies||[]; S.staff=f.staff; S.tables=f.tables; S.closed=f.closed; S.resv=f.resv; S.feed=f.feed; S.surveys=f.surveys; S.surveyAvg=f.surveyAvg; S.shop=f.shop; S.ready=true;
+  if(cid&&VSCR.includes(csc)){const nv=V();
+    if(!nv||nv.id!==cid){ if(conf===cid||S.role==='staff'){S.screen='home'; S.hist=[]; S.note={tid:null,txt:`${T()?'卓'+esc(tnum(T()))+'の':'この卓の'}接客は、別の端末で終了しました。`};} }
+    else if(conf===cid||(typeof crev==='number'&&nv.rev>crev&&otherDev(nv))){ if(S.role==='staff'){S.tid=ctid; S.hist=[]; openVisit(); S.note={tid:ctid,txt:`別の端末で操作が進んだため、この画面をいまの段階（${tableState(T()).l}）に合わせました。`};} }
+  }
+  if(conf){MD={k:'',id:'',n:'',title:'別の端末で先に保存されていました',err:'この端末での最後の操作は反映していません。画面を最新の状態に切り替えました。続ける場合は、もう一度操作してください。'}; MV++;}
   if(S.role==='staff'&&!['home','resv','resvnew','help','dayend','daystart'].includes(S.screen)){const t=T(); if(!t||(!t.v&&!['recv','type'].includes(S.screen))){S.screen='home'; S.hist=[];}}
   const a=document.activeElement; if(a&&(a.tagName==='INPUT'||a.tagName==='SELECT')) return;
   render();

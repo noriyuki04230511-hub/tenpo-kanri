@@ -340,12 +340,47 @@ async def run_backbug(b,tag,w,h):
     print(tag,'refused save ->',msg[:90]); await pg.click('#dlg-no'); await gone(pg)
     admin("delete from events where target_id in (select id::text from visits where shop_id=9000 and ended_at is null and phase='after' and result='won' and not exists (select 1 from visit_segments g where g.visit_id=visits.id))")
     print(tag,'page errors',errs[:3])
+async def run_handover(b,w,h):
+    # 2026-12-03 端末をまたぐ引き継ぎ：端末Aで成約→顧客登録中、端末Bで担当を代わって続ける
+    pa,ea=await newpage(b,w,h); pb,eb=await newpage(b,w,h)
+    async def clockin(pg,n):
+        for i in range(n):
+            if not await pg.locator('[id^="in-"]').count(): break
+            await pg.locator('[id^="in-"]').first.click(); await pg.fill('#gs-go','1'); await pg.fill('#gs-gm','1'); await pg.click('#gs-save'); await saved(pg)
+    await clockin(pa,2)
+    tid=await pa.evaluate("S.tables.find(t=>!t.v&&!t.auto).id")
+    await pa.click(f'#table-{tid}'); await pa.locator('[data-a="recv"]').first.click(); await pa.click('#type-out'); await hear(pa,'40代'); await pa.click('#sh-done'); await pa.locator('[data-a="pick"]').first.click()
+    await pa.click('#w-carrier'); await pa.click('#serve-won'); await pa.locator('[data-a="pick"]').first.click(); await pa.locator('[data-a="procwho"]').first.click(); await saved(pa)
+    VS=f"select v.rev||'/'||v.phase||'/setup_by=s'||coalesce(p.staff_id::text,'-')||'/handover_ev='||(select count(*) from events e where e.action='procedure.handover' and e.target_id=v.id::text||':setup')||'/conflict_ev='||(select count(*) from events e where e.action='visit.conflict' and e.target_id=v.id::text) from visits v left join visit_procedures p on p.visit_id=v.id and p.kind='setup' where v.table_id='{tid}' and v.ended_at is null"
+    print('A: setup running on A -> screen',await pa.text_content('#tb-t'),'| by',await pa.text_content('#setup-by'),'| db',admin(VS))
+    await pb.wait_for_timeout(5600); await pb.evaluate("poll()"); await pb.wait_for_timeout(500)
+    print('B: tile mark',await pb.locator(f'#table-{tid} .od').count(),'| text',(await pb.locator(f'#table-{tid}').text_content()).strip()[-12:])
+    await pb.click(f'#table-{tid}'); print('B: tap -> screen',await pb.text_content('#tb-t'),'| info',(await pb.text_content('#tk-info')).replace('\n',' ')[:60],'| buttons',await pb.locator('#tk-go').count(),await pb.locator('#tk-chg').count(),(await pb.text_content('#tk-chg')).strip())
+    await pb.screenshot(path=f'/home/claude/h_{w}_takeover.png')
+    r=await pb.evaluate("(()=>{const e=document.documentElement; return e.scrollWidth>e.clientWidth+1})()"); print('B: takeover overflow',r)
+    await pb.click('#tk-chg'); print('B: change -> screen',await pb.text_content('#tb-t'),'|',(await pb.text_content('#pw-note'))[:40],'| choices',await pb.locator('[data-a="procwho"]').count())
+    await pb.screenshot(path=f'/home/claude/h_{w}_swap.png')
+    first=await pb.evaluate("V().setup.by"); other=await pb.evaluate("onDuty().map(s=>s.id).find(i=>i!==V().setup.by)")
+    await pb.click(f'#pw-{other}'); await saved(pb); print('B: swapped -> screen',await pb.text_content('#tb-t'),'| by',await pb.text_content('#setup-by'),'| db',admin(VS),'| from',first,'to',other)
+    await pa.wait_for_timeout(5600); await pa.evaluate("poll()"); await pa.wait_for_timeout(600)
+    print('A: followed -> screen',await pa.text_content('#tb-t'),'| note',(await pa.text_content('#sync-note')) if await pa.locator('#sync-note').count() else 'none','| by',await pa.text_content('#setup-by'))
+    # A が古い版のまま保存 → 断られて最新に戻る
+    await pa.evaluate("(()=>{const v=V(); v.rev=0; v.setup.by='"+first+"'; pushVisit(v)})()"); await pa.wait_for_selector('#dlg-err',timeout=10000)
+    print('A: stale save ->',await pa.text_content('#dlg-t'),'|',(await pa.text_content('#dlg-err'))[:30],'| db',admin(VS),'| screen by',await pa.text_content('#setup-by')); await pa.click('#dlg-no'); await gone(pa)
+    # B で手続きを終えて卓を空ける → A は卓の一覧へ
+    await pb.click('#setup-end'); await pb.click('#move-none'); await saved(pb); print('B: procedures done -> screen',await pb.text_content('#tb-t'))
+    await pb.click('#sv-skip'); await pb.click('#thanks-back'); await saved(pb)
+    await pa.wait_for_timeout(5600); await pa.evaluate("poll()"); await pa.wait_for_timeout(600)
+    print('B: closed -> screen',await pb.text_content('#tb-t'),'| A ->',await pa.text_content('#tb-t'),'| A note',(await pa.text_content('#sync-note')) if await pa.locator('#sync-note').count() else 'none','| open',admin(f"select count(*) from visits where table_id='{tid}' and ended_at is null"))
+    print('page errors',ea[:3],eb[:3])
 async def main():
     async with async_playwright() as p:
         b=await p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox','--allow-file-access-from-files'])
         import os
         admin("insert into accounts(login_id,kind,shop_id,staff_id) values ('kojin','table',1,2) on conflict do nothing")
         admin("insert into shops(shop_id,name,area,active,is_demo,opens_at,closes_at) values (2,'試験店2','試験',true,false,'10:00','19:00') on conflict do nothing; insert into accounts(login_id,kind,shop_id,staff_id) values ('kojin-m1','manager',1,1),('kojin-m2','manager',2,1),('kojin-hq','hq',null,1) on conflict do nothing")
+        if os.environ.get('HONLY'):
+            admin("select public.app__demo_seed(9000,true)"); await run_handover(b,1024,768); admin("select public.app__demo_seed(9000,true)"); await run_handover(b,390,844); print('rpc errors',CALLS['err'][:5]); await b.close(); return
         if os.environ.get('BONLY'):
             admin("select public.app__demo_seed(9000,true)"); await run_backbug(b,'t',1024,768); await run_backbug(b,'m',390,844); print('rpc errors',CALLS['err'][:5]); await b.close(); return
         if os.environ.get('KONLY'):
