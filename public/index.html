@@ -752,7 +752,7 @@ function render(){
   document.getElementById('act').innerHTML=v.act||'';
 }
 
-function closeVisit(result){const t=T(),v=t.v; v.result=v.result||result; S.closed.push(v); t.v=null;
+function closeVisit(result){const t=T(),v=t.v; v.result=result==='lost'?'lost':(v.result||result); S.closed.push(v); t.v=null;
   if(v.rid){const r=RV(v.rid); if(r){r.st='done'; r.tid=null;}} if(t.auto) S.tables=S.tables.filter(x=>x!==t);
   pushVisit(v,true); S.screen='home'; S.changing=false; S.afterPick=false; S.hist=[];}
 function snap(){const {hist,...rest}=S; hist.push(JSON.stringify(rest)); if(hist.length>40) hist.shift();}
@@ -922,13 +922,17 @@ function rpcQ(fn,args,key){
   if(key){const i=Q.findIndex((q,n)=>q.key===key&&!(busy&&n===0)); if(i>=0){Q[i].args=args; store.set('tk_q',Q); return;}}
   Q.push({fn,args,key}); store.set('tk_q',Q); pump();
 }
+/* 保存を断られたとき、黙って元の画面に戻さず、理由を出す（お客様の情報は出さない） */
+const SERR={won_needs_product:'「獲得した」商材が無いため、成約として保存できませんでした。',won_product_needs_won_close:'「獲得した」商材があるため、成約なしでは終了できません。',hearing_incomplete:'ヒアリングの項目がそろっていないため、保存できませんでした。',bad_proc_time:'完了時刻が開始より前のため、保存できませんでした。'};
+function saveRefused(fn,body){if(fn!=='app_save_visit'||MD) return; const k=Object.keys(SERR).find(x=>body.includes(x));
+  MD={k:'',id:'',n:'',title:'保存できませんでした',err:(SERR[k]||'この操作は保存できませんでした。')+'画面を最新の状態に戻しました。もう一度操作してください。続く場合は、卓の名前と時刻を責任者に伝えてください。'}; MV++; render();}
 function pushVisit(v,closed){const p=JSON.parse(JSON.stringify(v)); if(closed) p.closed=true; rpcQ('app_save_visit',{p_visit:p},'v:'+v.id);}
 async function pump(){
   if(busy||!Q.length||!DEV) return; busy=true; net();
   while(Q.length){const q=Q[0];
     try{const f=await call(q.fn,{p_device:DEV.device,p_secret:DEV.secret,...q.args}); Q.shift(); store.set('tk_q',Q); lastErr=false; if(f&&f.error){console.error(q.fn,f.error); setTimeout(poll,200);} else if(!Q.length) applyFloor(f);}
     catch(e){
-      if(e.status>=400&&e.status<500){console.error(q.fn,e.body); Q.shift(); store.set('tk_q',Q); if(String(e.body).includes('device_not_registered')){busy=false; return reenroll();}}
+      if(e.status>=400&&e.status<500){console.error(q.fn,e.body); Q.shift(); store.set('tk_q',Q); if(String(e.body).includes('device_not_registered')){busy=false; return reenroll();} saveRefused(q.fn,String(e.body)); setTimeout(poll,200);}
       else{lastErr=true; net(); await sleep(4000);}
     }
   }

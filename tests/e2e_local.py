@@ -311,12 +311,43 @@ async def run_kanri(b,tag,w,h,first):
     await klogin('kojin-hq','local-test-pass-5')
     print(tag,'personal hq: shop options',await pg.evaluate("[...document.querySelectorAll('#shop-sel option')].map(o=>o.textContent).join('/')"),'| ids',await pg.evaluate(idrows))
     await ov(pg,tag,'kmgr'); print(tag,'kanri errors',errs); await ctx.close()
+async def run_backbug(b,tag,w,h):
+    # 2026-12-03 和歌山店：成約→顧客登録完了→「1つ前に戻る」で接客の前まで戻す→読み直し→「成約なしで終了」が卓に戻ってくる不具合
+    pg,errs=await newpage(b,w,h)
+    VS="select coalesce(phase||'/'||coalesce(result,'null')||'/won_at='||(won_at is not null)||'/procs='||(select count(*) from visit_procedures p where p.visit_id=v.id)||'/ended='||(ended_at is not null),'none') from visits v where v.shop_id=9000 and v.started_at > now() - interval '5 minutes' order by started_at desc limit 1"
+    if await pg.locator('[id^="in-"]').count():
+        await pg.locator('[id^="in-"]').first.click(); await pg.fill('#gs-go','1'); await pg.fill('#gs-gm','1'); await pg.click('#gs-save'); await saved(pg)
+    await tiles(pg).nth(0).click(); await pg.locator('[data-a="recv"]').first.click(); await pg.click('#type-out'); await hear(pg,'50代'); await pg.click('#sh-done'); await pg.locator('[data-a="pick"]').first.click()
+    await pg.click('#p-net'); await pg.click('#w-carrier'); await pg.click('#serve-won'); await pg.locator('[data-a="pick"]').first.click(); await pg.locator('[data-a="procwho"]').first.click(); await saved(pg)
+    await pg.click('[data-a="tend"][data-v="setup"]'); await saved(pg); print(tag,'won + setup done: db',admin(VS))
+    n=0
+    while await pg.locator('#go-back').count() and n<8:
+        await pg.click('#go-back'); n+=1
+        if await pg.locator('#dlg-yes').count(): await pg.click('#dlg-no'); await gone(pg); break
+        if await pg.locator('[data-a="pick"]').count() and await pg.evaluate("V()&&V().phase==='ready'"): break
+    await saved(pg); print(tag,'back x',n,'-> screen',await pg.text_content('#tb-t'),'| phase',await pg.evaluate("V()&&V().phase"),'| db',admin(VS))
+    await pg.reload(); await pg.wait_for_selector('#add-table',timeout=15000); await pg.wait_for_timeout(800)
+    print(tag,'after reload: result on screen',await pg.evaluate("(S.tables.find(t=>t.v)||{v:{}}).v.result"),'| setup',await pg.evaluate("JSON.stringify((S.tables.find(t=>t.v)||{v:{}}).v.setup)"))
+    await pg.locator('button.tile.busy, button.tile:not(.addt)').first.click()
+    if await pg.locator('[data-a="pick"]').count(): await pg.locator('[data-a="pick"]').first.click()
+    await pg.click('#serve-end'); await saved(pg); await pg.wait_for_timeout(1500)
+    print(tag,'end without win -> screen',await pg.text_content('#tb-t'),'| dialog',await pg.locator('#modal .dlg').count(),'| db',admin(VS),'| open visits',admin("select count(*) from visits where shop_id=9000 and ended_at is null"))
+    # 断られた保存は、黙って戻さずに理由を出す
+    msg=await pg.evaluate("""(async()=>{await new Promise(r=>setTimeout(r,300)); const t=S.tables.find(x=>!x.v); const id=uuid();
+      rpcQ('app_save_visit',{p_visit:{id,tid:t.id,recv:S.staff.find(s=>s.inAt&&!s.outAt).id,type:'out',at:now(),phase:'after',result:'won',segs:[],setup:{},move:{}}},'v:'+id);
+      for(let i=0;i<40&&!document.getElementById('dlg-err');i++) await new Promise(r=>setTimeout(r,150));
+      const e=document.getElementById('dlg-err'); return (document.getElementById('dlg-t')||{}).textContent+' | '+(e?e.textContent:'none')})()""")
+    print(tag,'refused save ->',msg[:90]); await pg.click('#dlg-no'); await gone(pg)
+    admin("delete from events where target_id in (select id::text from visits where shop_id=9000 and ended_at is null and phase='after' and result='won' and not exists (select 1 from visit_segments g where g.visit_id=visits.id))")
+    print(tag,'page errors',errs[:3])
 async def main():
     async with async_playwright() as p:
         b=await p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox','--allow-file-access-from-files'])
         import os
         admin("insert into accounts(login_id,kind,shop_id,staff_id) values ('kojin','table',1,2) on conflict do nothing")
         admin("insert into shops(shop_id,name,area,active,is_demo,opens_at,closes_at) values (2,'試験店2','試験',true,false,'10:00','19:00') on conflict do nothing; insert into accounts(login_id,kind,shop_id,staff_id) values ('kojin-m1','manager',1,1),('kojin-m2','manager',2,1),('kojin-hq','hq',null,1) on conflict do nothing")
+        if os.environ.get('BONLY'):
+            admin("select public.app__demo_seed(9000,true)"); await run_backbug(b,'t',1024,768); await run_backbug(b,'m',390,844); print('rpc errors',CALLS['err'][:5]); await b.close(); return
         if os.environ.get('KONLY'):
             await run_kanri(b,'t',1280,800,False); await run_kanri(b,'m',390,844,False); await b.close(); return
         if os.environ.get('SKIP'):
