@@ -295,6 +295,10 @@ const Q_OWN={k:'own',s:'ご契約者様',q:'本日、ご契約者様ご本人は
 const CQS=[Q_SRC,...QS,Q_OWN];
 /* スタッフが記入するとき：インバウンドの区分だけ、きっかけ・ご契約者様の来店も聞く */
 const SQS=()=>{const v=V(); return v&&typeOf(v.type).inbound?CQS:QS;};
+/* 声掛けの区分（アウトバウンド・什器付き・イベント）は「今お使いの携帯会社」だけ必須。ほかの質問は未選択でも進める（2026-12-06） */
+const HEAR_MIN=['out','fix','event'];
+const hearMin=()=>{const v=V(); return !!v&&HEAR_MIN.includes(v.type);};
+const RQS=()=>hearMin()?SQS().filter(q=>q.k==='carrier'):SQS();
 const ov=o=>typeof o==='string'?o:o.v, ol=o=>typeof o==='string'?o:`${o.v}<small class="od">${o.d}</small>`;
 const PRODS=[
  {k:'carrier',n:'携帯（SB／YM／UQ／ERA）'},{k:'net',n:'自宅のインターネット'},{k:'support',n:'店頭サポート（保証込み）'},
@@ -587,11 +591,12 @@ custdone(){
     ${endLink('スタッフ用：お客様が帰られた場合は、ここで終了（成約なし）')}`};
 },
 staffhear(){
-  const d=S.draft, qs=SQS(), left=qs.filter(q=>!d[q.k]).length;
-  return {t:'ヒアリング入力',band:ctxBand(),body:`<section class="box" style="gap:24px"><p class="sub" id="sh-note">${qs.length}問すべてを選ぶと、担当を選べます（「お渡し・実施したもの」は任意）。年代は見た目で決めず、お客様に伺って選びます</p>
-    ${qs.map(q=>`<div class="sec" style="gap:10px"><h2>${q.q}${d[q.k]?'':'<span class="chip noshow" style="margin-left:10px;font-weight:400">未選択</span>'}</h2><div class="row" style="gap:8px">${q.o.map(o=>`<button class="tg a auto" aria-pressed="${d[q.k]===ov(o)}" data-a="sans" data-k="${q.k}" data-v="${esc(ov(o))}">${CHK}${ov(o)}${typeof o==='string'?'':`（${o.d}）`}</button>`).join('')}</div></div>`).join('')}
+  const d=S.draft, qs=SQS(), min=hearMin(), rq=RQS(), left=rq.filter(q=>!d[q.k]).length;
+  const mark=q=>d[q.k]?'':rq.includes(q)?`<span class="chip noshow" style="margin-left:10px;font-weight:400">${min?'必須・未選択':'未選択'}</span>`:'<span class="chip" style="margin-left:10px;font-weight:400">任意</span>';
+  return {t:'ヒアリング入力',band:ctxBand(),body:`<section class="box" style="gap:24px"><p class="sub" id="sh-note">${min?'「今お使いの携帯会社」だけ必須です。選ぶと、担当を選べます。ほかの質問は、伺えた分だけ選びます（未選択でも進めます）。年代は見た目で決めず、お客様に伺えたときだけ選びます':`${qs.length}問すべてを選ぶと、担当を選べます（「お渡し・実施したもの」は任意）。年代は見た目で決めず、お客様に伺って選びます`}</p>
+    ${(min?[...rq,...qs.filter(q=>!rq.includes(q))]:qs).map(q=>`<div class="sec" style="gap:10px"><h2>${q.q}${mark(q)}</h2><div class="row" style="gap:8px">${q.o.map(o=>`<button class="tg a auto" aria-pressed="${d[q.k]===ov(o)}" data-a="sans" data-k="${q.k}" data-v="${esc(ov(o))}">${CHK}${ov(o)}${typeof o==='string'?'':`（${o.d}）`}</button>`).join('')}</div></div>`).join('')}
     <div class="sec" style="gap:10px"><h2>お渡し・実施したもの（任意）</h2><div class="row" style="gap:8px">${EXTRA.map((o,i)=>`<button class="tg a auto" id="extra-${i}" aria-pressed="${(d.extra||[]).includes(o)}" data-a="sans" data-k="extra" data-v="${o}">${CHK}${o}</button>`).join('')}</div></div></section>`,
-   act:`<div class="action"><div class="sum" id="sh-left">${left?`あと${left}問を選ぶと進めます`:`${qs.length}問の入力が済みました`}</div><button class="btn onblue" id="hear-end" data-a="ask" data-k="endhear">ここで終了（成約なし）</button><button class="btn" id="sh-done" data-a="shdone" ${left?'disabled':''}>担当を選ぶ${CHEV}</button></div>`};
+   act:`<div class="action"><div class="sum" id="sh-left">${left?(min?'「今お使いの携帯会社」を選ぶと進めます':`あと${left}問を選ぶと進めます`):min?`必須の入力が済みました（選んだ質問 ${qs.filter(q=>d[q.k]).length}/${qs.length}）`:`${qs.length}問の入力が済みました`}</div><button class="btn onblue" id="hear-end" data-a="ask" data-k="endhear">ここで終了（成約なし）</button><button class="btn" id="sh-done" data-a="shdone" ${left?'disabled':''}>担当を選ぶ${CHEV}</button></div>`};
 },
 pick(){
   const v=V(), ch=S.changing, ap=S.afterPick;
@@ -802,7 +807,7 @@ async function loadProgress(id){
   if(!S.de||S.de.id!==id) return; S.de.pg=r; const el=document.getElementById('de-pg'); if(el) el.innerHTML=pgHtml();
 }
 function saveHearing(){const v=V(); v.h={...S.draft,extra:S.draft.extra||[]}; v.phase='ready';
-  S.feed.unshift({at:now(),text:`${T().name}　${v.h.age}　ご用件：${v.h.purpose||'未記入'}`});}
+  S.feed.unshift({at:now(),text:`${T().name}　${v.h.age||'年代未記入'}　ご用件：${v.h.purpose||'未記入'}`});}
 const toggle=(c,val)=>{c=c||[]; return c.includes(val)?c.filter(x=>x!==val):[...c,val];};
 const SNAP=['table','recv','type','hear','shdone','pick','change','won','go','rnew','procwho','tfix'];
 const A={
@@ -879,7 +884,7 @@ const A={
  qback(){ if(S.step===0){S.screen='mode';} else S.step--; },
  qnext(){ if(S.step<CQS.length-1){S.step++;return;} saveHearing(); S.screen='custdone'; },
  sans(d){ if(d.k==='extra') S.draft.extra=toggle(S.draft.extra,d.v); else S.draft[d.k]=S.draft[d.k]===d.v?undefined:d.v; },
- shdone(){ if(SQS().some(q=>!S.draft[q.k])) return; saveHearing(); S.screen='pick';},
+ shdone(){ if(RQS().some(q=>!S.draft[q.k])) return; saveHearing(); S.screen='pick';},
  pick(d){const v=V(), after=v.phase==='after';
    v.segs.push({id:uuid(),sid:d.id,p:[],w:[],a:[],stage:after?'after':'serve'});
    if(!after) v.phase='serving';

@@ -155,6 +155,32 @@ async def run(b,tag,w,h):
     print(tag,'ended at staffhear (1 of 5) -> db',admin(LAST))
     await tiles(pg).nth(2).click(); await pg.locator('[data-a="recv"]').first.click(); await pg.click('#type-out'); await hear(pg,'60〜64歳'); await pg.click('#sh-done'); await pg.click('#hear-end'); await pg.click('#dlg-yes'); await gone(pg); await saved(pg)
     print(tag,'ended at pick (hearing done) -> db',admin(LAST),'| tables',await tiles(pg).count())
+    # 声掛けの区分（アウトバウンド・什器付き・イベント）は「今お使いの携帯会社」だけ必須（2026-12-06）
+    HL="select v.visit_type||' age='||coalesce(h.age_band,'null')||' purpose='||coalesce(h.purpose,'null')||' carrier='||coalesce(h.carrier,'null')||' lines='||coalesce(h.family_lines,'null')||' net='||coalesce(h.home_net,'null') from visits v join visit_hearings h on h.visit_id=v.id order by v.started_at desc limit 1"
+    for ty in ['out','fix','event']:
+        await tiles(pg).nth(2).click(); await pg.locator('[data-a="recv"]').first.click(); await pg.click('#type-'+ty)
+        first=await pg.evaluate("document.querySelector('#app .box .sec h2').textContent")
+        print(tag,ty,'min hearing: note',(await pg.text_content('#sh-note'))[:22],'| first question',first[:14],'| marks',await pg.evaluate("[...document.querySelectorAll('#app .box .sec h2 .chip')].map(e=>e.textContent).join('/')"),'| disabled',await pg.is_disabled('#sh-done'),'|',await pg.text_content('#sh-left'))
+        await pg.locator('[data-k="lines"]').nth(1).click(); print(tag,ty,'lines only: disabled',await pg.is_disabled('#sh-done'))
+        await pg.locator('[data-k="carrier"]').nth(2).click(); print(tag,ty,'carrier chosen: disabled',await pg.is_disabled('#sh-done'),'|',await pg.text_content('#sh-left'))
+        if ty=='out': await shot('hearmin'); await ov(pg,tag,'hearmin')
+        await pg.click('#sh-done'); await pg.locator('[data-a="pick"]').first.click(); await saved(pg)
+        print(tag,ty,'saved -> db',admin(HL),'| memo',await pg.evaluate("[...document.querySelectorAll('dl.memo dd')].map(e=>e.textContent).join('/')"),'| screen',await pg.text_content('#tb-t'))
+        if ty=='out': await shot('hearmin_serve')
+        await pg.click('#serve-end'); await saved(pg)
+    # ほかの区分は、これまでどおり全問が必須
+    await tiles(pg).nth(2).click(); await pg.locator('[data-a="recv"]').first.click(); await pg.click('#type-revisit')
+    await pg.locator('[data-k="carrier"]').first.click(); print(tag,'revisit carrier only: disabled',await pg.is_disabled('#sh-done'),'|',await pg.text_content('#sh-left'),'| marks',await pg.evaluate("[...new Set([...document.querySelectorAll('#app .box .sec h2 .chip')].map(e=>e.textContent))].join('/')"))
+    await pg.click('#hear-end'); await pg.click('#dlg-yes'); await gone(pg); await saved(pg)
+    # データベース側の検査：画面を通さずに送っても、決まりどおりに受ける・断る
+    RPC="""async ([ty,h])=>{const t=S.tables.find(x=>!x.v); const v={id:uuid(),tid:t.id,recv:S.staff.find(s=>s.inAt&&!s.outAt).id,type:ty,at:Date.now(),phase:'ready',by:'staff',h,segs:[],setup:{},move:{}};
+      try{await call('app_save_visit',{p_device:DEV.device,p_secret:DEV.secret,p_visit:v}); await call('app_save_visit',{p_device:DEV.device,p_secret:DEV.secret,p_visit:{...v,closed:true}}); return 'ok';}
+      catch(e){ if(String(e.body||e.message).includes('hearing_incomplete')) return 'hearing_incomplete'; return 'error '+String(e.body||e.message).slice(0,80);} }"""
+    n0=admin("select count(*) from visits")
+    for ty,h in [('out',{'carrier':'ドコモ'}),('event',{'carrier':'au','net':'ない'}),('fix',{'age':'30代','lines':'2台'}),('out',{'purpose':'その他'}),('in',{'carrier':'ドコモ'}),('revisit',{'age':'30代','purpose':'その他','carrier':'au','lines':'1台'}),('in',{'age':'30代','purpose':'その他','carrier':'au','lines':'1台','net':'ない'})]:
+        print(tag,'server check',ty,''.join(sorted(k[0] for k in h)),'->',await pg.evaluate(RPC,[ty,h]))
+    print(tag,'server check: visits',n0,'->',admin("select count(*) from visits"),'| open',admin("select count(*) from visits where ended_at is null"),'| null-age hearings',admin("select count(*) from visit_hearings where age_band is null"))
+    await pg.reload(); await pg.wait_for_selector('#add-table',timeout=15000)
     # お客様記入：7問（きっかけ → 5問 → ご契約者様）
     await tiles(pg).nth(2).click(); await pg.locator('[data-a="recv"]').first.click(); await pg.click('#type-in_guide_h'); await pg.click('#mode-cust')
     print(tag,'cust Q1:',await pg.text_content('.paper h2'),'| options',await pg.locator('.opt').count(),'|',(await pg.text_content('.lead span')).strip()); await shot('q1'); await ov(pg,tag,'q1')
@@ -281,6 +307,12 @@ async def run_kanri(b,tag,w,h,first):
     await pg.locator('#mx td.nm button').first.click(); await pg.wait_for_selector('#dt'); print(tag,'drill',await pg.text_content('#dt h3'),'| rows',await pg.evaluate("document.querySelector('#dt table').tBodies[0].rows.length")); await pg.locator('#prod').screenshot(path=f'/home/claude/a_{tag}_kprod.png'); await ov(pg,tag,'kp_drill')
     await pg.click('#lv-shops'); await pg.locator('#prod').screenshot(path=f'/home/claude/a_{tag}_kprod_shops.png'); await pg.click('#lv-all')
     print(tag,'time section: rows',await pg.evaluate("document.querySelector('#time table').tBodies[0].rows.length"),'| pills',await pg.evaluate("[...document.querySelectorAll('#time .pill')].map(e=>e.textContent).join(' | ')"),'| row1',await pg.evaluate("[...document.querySelector('#time table').tBodies[0].rows[0].cells].map(c=>c.textContent).join(' , ')")); await pg.locator('#time').screenshot(path=f'/home/claude/a_{tag}_ktime.png'); await ov(pg,tag,'ktime')
+    hdb=admin("select count(*)||' / '||count(*) filter (where h.carrier='ドコモ')||' / '||count(*) filter (where h.family_lines='2台')||' / '||count(*) filter (where h.home_net='光回線がある') from visit_hearings h join visits v on v.id=h.visit_id join shops s on s.shop_id=v.shop_id where s.is_demo and (v.started_at at time zone 'Asia/Tokyo')::date > (now() at time zone 'Asia/Tokyo')::date-30")
+    print(tag,'hear section: pills',await pg.evaluate("[...document.querySelectorAll('#hear .pill')].map(e=>e.textContent).join(' | ')"),'| carrier rows',await pg.evaluate("[...document.querySelectorAll('#hq-carrier .hrow')].map(e=>e.querySelector('.hl').textContent+'='+[...e.querySelectorAll('.hv b, .hv small')].map(x=>x.textContent).join('/')).join(' ; ')"),'| db n/docomo/2台/光',hdb)
+    print(tag,'hear lines',await pg.evaluate("[...document.querySelectorAll('#hq-lines .hrow')].map(e=>e.querySelector('.hl').textContent+'='+[...e.querySelectorAll('.hv b, .hv small')].map(x=>x.textContent).join('/')).join(' ; ')"),'| net',await pg.evaluate("[...document.querySelectorAll('#hq-net .hrow')].map(e=>e.querySelector('.hl').textContent+'='+[...e.querySelectorAll('.hv b, .hv small')].map(x=>x.textContent).join('/')).join(' ; ')"))
+    print(tag,'hear shops: rows',await pg.evaluate("document.querySelector('#hq-shops table').tBodies[0].rows.length"),'| head',await pg.evaluate("[...document.querySelector('#hq-shops table').tHead.rows[0].cells].map(c=>c.textContent).join(',')"),'| row1',await pg.evaluate("[...document.querySelector('#hq-shops table').tBodies[0].rows[0].cells].map(c=>c.textContent).join(' , ')"))
+    await pg.click('#hk-net'); print(tag,'hear shops by net: head',await pg.evaluate("[...document.querySelector('#hq-shops table').tHead.rows[0].cells].map(c=>c.textContent).join(',')")); await pg.click('#hk-lines'); await pg.click('#hk-carrier')
+    await pg.locator('#hear').scroll_into_view_if_needed(); await pg.locator('#hear').screenshot(path=f'/home/claude/a_{tag}_khear.png'); await ov(pg,tag,'khear')
     print(tag,'src section:',await pg.evaluate("(document.querySelector('#src .box')||{}).innerText||'none'")); print(tag,'goal section: pills',await pg.evaluate("[...document.querySelectorAll('#goal .pill')].map(e=>e.textContent).join(' | ')"),'| tables',await pg.evaluate("document.querySelectorAll('#goal table').length")); await pg.locator('#goal').screenshot(path=f'/home/claude/a_{tag}_kgoal.png'); await ov(pg,tag,'kgoal')
     print(tag,'act section: pills',await pg.evaluate("[...document.querySelectorAll('#act .pill')].map(e=>e.textContent).join(' | ')"),'| tables',await pg.evaluate("document.querySelectorAll('#act table').length"),'| staff rows',await pg.evaluate("[...document.querySelectorAll('#act table')].slice(-2)[0].tBodies[0].rows.length"),'| miss',await pg.evaluate("(document.getElementById('act-miss')||{}).textContent||'none'"),'| slack',await pg.evaluate("(document.getElementById('act-slack')||{}).textContent||'none'")); await pg.locator('#act').screenshot(path=f'/home/claude/a_{tag}_kact.png'); await ov(pg,tag,'kact')
     await pg.select_option('#shop-sel',index=2); await pg.wait_for_timeout(1500); print(tag,'one shop: shop table shown',await pg.evaluate("[...document.querySelectorAll('h2')].some(h=>h.textContent==='店舗別')"),'| kpi',await pg.evaluate("document.querySelector('.kpi .v').textContent"))

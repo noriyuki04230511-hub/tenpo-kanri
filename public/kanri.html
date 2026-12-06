@@ -52,6 +52,9 @@ td.w{white-space:normal;min-width:120px}
 .bars{display:flex;flex-direction:column;gap:3px}
 .b1,.b2{height:6px;border-radius:3px;min-width:2px} .b1{background:var(--blue)} .b2{background:var(--ok)}
 .barrow .v{font-family:var(--num);font-size:14.5px;color:var(--ink2)}
+.hrow{display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+.hrow:last-child{border-bottom:none} .hrow .bars{grid-column:1/-1} .hrow.na .hl{color:var(--ink2)}
+.hrow .hv{font-family:var(--num);color:var(--ink2);white-space:nowrap} .hrow .hv b{font-weight:400;font-size:18px;color:var(--blue);margin-right:1px} .hrow .hv small{font-size:12.5px;margin-left:8px}
 .legend{display:flex;gap:14px;font-size:12px;color:var(--ink2)}
 .legend i{display:inline-block;width:14px;height:6px;border-radius:3px;margin-right:6px;vertical-align:middle}
 .pills{display:flex;flex-wrap:wrap;gap:8px}
@@ -111,7 +114,7 @@ const CFG={url:'https://egpibhkwemssnanalfoh.supabase.co/rest/v1',key:'sb_publis
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const $=id=>document.getElementById(id);
-let DEV=store.get('tk_dev',null), R=null, days=7, shop='', seen=null, lastAt=0, failed=false, lvl='all', met='close', pick=null;
+let DEV=store.get('tk_dev',null), R=null, days=7, shop='', seen=null, lastAt=0, failed=false, lvl='all', met='close', pick=null, hk='carrier';
 const LG={mode:'login',err:'',id:'',busy:false};
 const LERR={login_failed:'IDまたはパスワードが違います。',locked:'5回続けて間違えたため、5分間はログインできません。',too_short:'パスワードは8文字以上にしてください。',already_set:'このIDのパスワードはすでに決まっています。ログインしてください。'};
 async function call(fn,args){
@@ -168,6 +171,41 @@ function prodSection(){
     ${sel?`<div class="dt" id="dt"><h3>${esc(sel.name)}${sel.sub?`（${esc(sel.sub)}）`:''}：${unit} ${sel.visits}組</h3>${detail(sel,unit)}</div>`:''}`;
   return `<section class="sec" id="prod"><h2>商材別の成績（全体・エリア・店舗・個人）</h2><div class="box">${lvBtn}${head}${body}
     <p class="sub">数え方：来店も成約率も「組」で数えます。1組で携帯を2件獲得しても、成約は1組・獲得件数は2件です。成約率＝獲得した組÷提案した組。あたり獲得率＝獲得した組÷来店（個人は接客）した組。提案率＝提案した組÷来店した組。${staff?'個人の数字は、その人が担当していた間に押された「提案した」「獲得した」の分です。順位づけではなく、提案の偏りを見つけるために使います。':''}</p></div></section>`;
+}
+
+/* ヒアリングの内容：今お使いの携帯会社・ご家族の台数・自宅のネットごとの組数（選択肢の並びは卓の画面の質問と同じ） */
+const NA='未記入';
+const HQS=[
+ ['carrier','今お使いの携帯会社','携帯会社',['ソフトバンク','ワイモバイル','ドコモ','au','UQモバイル','楽天モバイル','その他・分からない']],
+ ['lines','ご家族の携帯の台数','ご家族の台数',['1台','2台','3台','4台以上']],
+ ['net','ご自宅のインターネット','自宅のネット',['光回線がある','置くだけのWi-Fiがある','ケーブルテレビ会社のインターネットがある','ない','分からない']]];
+const HSHORT={'その他・分からない':'その他・不明','置くだけのWi-Fiがある':'置くだけWi-Fi','ケーブルテレビ会社のインターネットがある':'ケーブルテレビ','光回線がある':'光回線'};
+/* 選択肢の並び＝質問の並び → 一覧にない回答 → 未記入 */
+function hearOpts(base,seen){const ex=[...new Set(seen)].filter(l=>l!==NA&&!base.includes(l)).sort(); return [...base,...ex,...(seen.includes(NA)?[NA]:[])];}
+function hearSection(){
+  const H=R.hear; if(!H) return '';
+  const all=H.all||{}, shops=H.shops||[], multi=shops.length>1;
+  const block=([k,title,,base])=>{
+    const rows=all[k]||[], by=Object.fromEntries(rows.map(r=>[r.label,r])), ans=rows.filter(r=>r.label!==NA).reduce((a,r)=>a+r.visits,0);
+    const list=hearOpts(base,rows.map(r=>r.label)).map(l=>by[l]||{label:l,visits:0,won:0}), mx=Math.max(1,...list.map(x=>x.visits));
+    return `<div class="hq" id="hq-${k}"><h3 style="font-size:15px;margin:0 0 8px">${title}<small style="font-weight:400;color:var(--ink2);margin-left:8px">回答 ${ans}組</small></h3>
+      ${H.n?`<div class="hrows">${list.map(x=>`<div class="hrow${x.label===NA?' na':''}"><span class="hl">${esc(x.label)}</span><span class="hv"><b>${x.visits}</b>組${x.label===NA?'':`<small>${ans?pct(x.visits,ans):0}%</small>`}<small>成約${x.won}</small></span><span class="bars"><span class="b1" style="width:${x.visits/mx*100}%"></span><span class="b2" style="width:${x.won/mx*100}%"></span></span></div>`).join('')}</div>`:'<p class="sub">この期間のヒアリングはありません。</p>'}</div>`;};
+  let shopTbl='';
+  if(multi){
+    const q=HQS.find(x=>x[0]===hk)||HQS[0], k=q[0];
+    const opts=hearOpts(q[3],shops.flatMap(s=>Object.keys((s.cells||{})[k]||{})));
+    const cell=(s,l)=>{const o=(s.cells||{})[k]||{}, n=o[l]||0, ans=Object.entries(o).reduce((a,[kk,v])=>a+(kk===NA?0:v),0);
+      return `<td class="n">${n}${l===NA||!ans?'':`<small style="display:block;font-size:12px;color:var(--ink2)">${pct(n,ans)}%</small>`}</td>`;};
+    shopTbl=`<h3 style="font-size:15px;margin:18px 0 6px">店舗別（組）</h3>
+      <div class="tabs2 sm" role="group" aria-label="店舗別に見る質問">${HQS.map(x=>`<button id="hk-${x[0]}" data-a="hk" data-v="${x[0]}" aria-pressed="${k===x[0]}">${x[2]}</button>`).join('')}</div>
+      <div id="hq-shops">${tbl(['店舗','ヒアリング',...opts.map(l=>esc(HSHORT[l]||l))],shops.map(s=>`<tr><td>${esc(s.name)}${s.sub?`<small style="display:block;font-size:12px;color:var(--ink2)">${esc(s.sub)}</small>`:''}</td><td class="n">${s.n}</td>${opts.map(l=>cell(s,l)).join('')}</tr>`),opts.map((_,i)=>i+1).concat(opts.length+1))}</div>`;
+  }
+  return `<section class="sec" id="hear"><h2>ヒアリングの内容（お客様の利用状況）</h2><div class="box">
+    <div class="pills"><span class="pill">ヒアリングした来店<b>${H.n}</b>組</span><span class="pill">来店<b>${R.total.visits}</b>組のうち<b>${pv(pct(H.n,R.total.visits))}</b>${R.total.visits?'%':''}</span></div>
+    <div class="legend" style="margin-top:12px"><span><i style="background:var(--blue)"></i>組数</span><span><i style="background:var(--ok)"></i>うち成約した組</span></div>
+    <div class="grid2" style="margin-top:8px">${HQS.map(block).join('')}</div>
+    ${shopTbl}
+    <p class="sub">卓のiPadで記録したヒアリングの回答を、組で数えています。割合は、その質問に回答があった組に占める割合です。アウトバウンド・什器付き・イベントでは携帯会社だけが必須のため、ほかの質問で選ばれなかった分は「未記入」に数えます。来店区分「インバウンド操作説明（サポート会員ヒアリングなし）」など、ヒアリングをしていない来店は含みません。</p></div></section>`;
 }
 
 /* 現場の時間の使い方：受付から卓が空くまでの時間を、来店区分ごとに合計する */
@@ -309,6 +347,7 @@ function render(){
   ${R.byShop.length>1?`<section class="sec"><h2>店舗別</h2><div class="box">${tbl(['店舗','エリア','来店','提案','成約','成約率（含む）','成約率（除く）','満足度','回答'],R.byShop.map(s=>`<tr><td>${esc(s.name)}</td><td>${esc(s.area||'—')}</td><td class="n">${s.visits}</td><td class="n">${s.proposed}</td><td class="n">${s.won}</td><td class="n">${pv(pct(s.won,s.visits))}${s.visits?'%':''}</td><td class="n">${pv(pct(s.won,s.visits-s.guide))}${s.visits-s.guide>0?'%':''}</td><td class="n">${s.satN>=5?s.sat:'—'}</td><td class="n">${s.satN}</td></tr>`),[2,3,4,5,6,7,8])}
     <p class="sub">成約率と満足度を必ず並べて見ます。成約率だけが高く満足度が低い店舗は、売り方を確認する対象です。</p></div></section>`:''}
   ${prodSection()}
+  ${hearSection()}
   ${timeSection()}
   ${fixSection()}
   ${goalSection()}
@@ -340,6 +379,7 @@ document.addEventListener('click',e=>{const el=e.target.closest('[data-a]'); if(
   else if(a==='days'){days=+el.dataset.v; seen=null; pick=null; load();}
   else if(a==='lvl'){lvl=el.dataset.v; pick=null; render();}
   else if(a==='met'){met=el.dataset.v; render();}
+  else if(a==='hk'){hk=el.dataset.v; render();}
   else if(a==='pick'){const r=((R.prod||{})[lvl]||[])[+el.dataset.v], k=r?pkey(r):null; pick=pick===k?null:k; render(); const d=$('dt'); if(d) d.scrollIntoView({block:'nearest',behavior:'smooth'});}});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT'){const b=$('lg-go'); if(b) b.click();}});
 setInterval(()=>{if(DEV&&R) load();},15000);
