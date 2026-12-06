@@ -761,13 +761,14 @@ function viewMgr(){
 
 function render(){
   renderModal();
-  document.body.classList.toggle('start-mode',!DEV);
+  document.body.classList.toggle('start-mode',!DEV||hqPick());
   if(!DEV){renderStart();return;}
+  if(hqPick()){renderWork();return;}
   if(!S.ready){document.getElementById('tb-t').textContent='店舗管理システム';document.getElementById('app').innerHTML='<p class="sub" style="font-size:16px">データベースに接続しています。数秒お待ちください。</p>';return;}
   const tbl=S.devRole==='table';
   document.getElementById('mgr-label').textContent=tbl?'お知らせ':'店長';
   document.getElementById('who').textContent=S.shop.demo?'試作用のデータです（本物のお客様・スタッフではありません）':`${S.shop.name||''}（本番の記録）${S.me&&S.staff.some(x=>x.id===S.me)?'　'+staffName(S.me)+'さんのIDでログイン中':''}`;
-  document.getElementById('bar-btns').innerHTML=(S.shop.demo?'<button id="demo-reset" data-a="reset">最初に戻す</button>':'')+(tbl?'':'<a id="to-kanri" href="kanri.html">管理画面</a>')+'<button id="logout" data-a="logout">'+(S.shop.demo?'見本店を終わる':'ログアウト')+'</button>';
+  document.getElementById('bar-btns').innerHTML=(S.shop.demo?'<button id="demo-reset" data-a="reset">最初に戻す</button>':'')+(tbl?'':'<a id="to-kanri" href="kanri.html">管理画面</a>')+(DEV.role==='hq'&&WS&&WS.shops.length>1?'<button id="work-change" data-a="workchange">稼働する店舗を変える</button>':'')+'<button id="logout" data-a="logout">'+(S.shop.demo?'見本店を終わる':'ログアウト')+'</button>';
   const mgr=S.role==='mgr', cust=!mgr&&CUST.includes(S.screen), rsc=!mgr&&RSCREEN.includes(S.screen);
   const v=mgr?viewMgr():(views[S.screen]||views.home)();
   document.body.classList.toggle('cust-mode',cust);
@@ -926,6 +927,10 @@ const A={
  free(){closeVisit('won');},
  reset(){S.screen='home';S.hist=[];S.role='staff';rpcQ('app_reset_demo',{});},
  logout(){const d=DEV; if(d) call('app_logout',{p_device:d.device,p_secret:d.secret}).catch(()=>{}); reenroll();},
+ workshop(d){pickWork(+d.v);},
+ workretry(){hqEnter(false,true);},
+ workchange(){ if(!WS) return; if(Q.length||busy){S.note={tid:null,txt:'保存の途中です。「保存済み」になってから、もう一度押してください。'}; render(); return;}
+   WS.on=false; WS.err=''; WS.was=S.me&&S.staff.some(x=>x.id===S.me&&x.inAt&&!x.outAt)?S.shop.name:''; MD=null; MV++; render(); window.scrollTo(0,0);},
  startdemo(){enrollDemo();},
  login(){doLogin();},
  setpw(){doSetPw();},
@@ -972,7 +977,7 @@ function saveRefused(fn,body){if(fn!=='app_save_visit'||MD) return; const k=Obje
   MD={k:'',id:'',n:'',title:'保存できませんでした',err:(SERR[k]||'この操作は保存できませんでした。')+'画面を最新の状態に戻しました。もう一度操作してください。続く場合は、卓の名前と時刻を責任者に伝えてください。'}; MV++; render();}
 function pushVisit(v,closed){const p=JSON.parse(JSON.stringify(v)); if(closed) p.closed=true; rpcQ('app_save_visit',{p_visit:p},'v:'+v.id);}
 async function pump(){
-  if(busy||!Q.length||!DEV) return; busy=true; net();
+  if(busy||!Q.length||!DEV||hqPick()) return; busy=true; net();
   while(Q.length){const q=Q[0];
     try{const f=await call(q.fn,{p_device:DEV.device,p_secret:DEV.secret,...q.args}); Q.shift(); store.set('tk_q',Q); lastErr=false; if(f&&f.conflict){Q=Q.filter(x=>x.key!=='v:'+f.conflict); store.set('tk_q',Q); applyFloor(f,f.conflict);} else if(f&&f.error){console.error(q.fn,f.error); setTimeout(poll,200);} else if(!Q.length) applyFloor(f);}
     catch(e){
@@ -996,14 +1001,14 @@ function applyFloor(f,conf){
   render();
 }
 async function poll(){
-  if(!DEV||busy||Q.length) return;
+  if(!DEV||busy||Q.length||hqPick()) return;
   try{const f=await call('app_floor',{p_device:DEV.device,p_secret:DEV.secret}); lastErr=false; if(!busy&&!Q.length) applyFloor(f);}
   catch(e){ if(String(e.body).includes('device_not_registered')) return reenroll(); lastErr=true; }
   net();
 }
-async function reenroll(){MD=null; MV++; DEV=null; store.del('tk_dev'); Q=[]; store.set('tk_q',Q); init(); LG.v++; render();}
+async function reenroll(){MD=null; MV++; WS=null; DEV=null; store.del('tk_dev'); Q=[]; store.set('tk_q',Q); init(); LG.v++; render();}
 /* ---------- 入口（ログイン／見本店） ---------- */
-const START=['login','setpw','startdemo','chgmode','lgmode','chgpw'];
+const START=['login','setpw','startdemo','chgmode','lgmode','chgpw','workshop','workretry','workchange','logout'];
 const LG={mode:'login',err:'',msg:'',id:'',busy:false,v:1};
 const LERR={login_failed:'IDまたはパスワードが違います。',locked:'5回続けて間違えたため、5分間はログインできません。',too_short:'パスワードは8文字以上にしてください。',already_set:'このIDのパスワードはすでに決まっています。ログインしてください。'};
 const label=()=>/iPad|Macintosh.*Mobile/.test(navigator.userAgent)?'iPad':/Mobi|Android|iPhone/.test(navigator.userAgent)?'スマホ':'パソコン';
@@ -1031,8 +1036,45 @@ function renderStart(){
     <div class="row"><button class="btn line" id="start-demo" data-a="startdemo" ${LG.busy?'disabled':''}>見本店で試す</button><a class="btn line" id="start-kanri" href="kanri.html" style="text-decoration:none">管理画面のデモを見る</a></div></section>`;
 }
 function lgSet(o){Object.assign(LG,o); LG.v++; render();}
+/* ---------- 全店用の個人ごとのID：稼働する店舗を選んで、その店舗の卓の画面を使う（2026-12-06） ---------- */
+/* 全店用のIDは店舗が決まっていないため、そのままでは卓の画面を開けない。稼働する店舗として登録された店舗の中から選ぶ */
+let WS=null;
+const hqPick=()=>!!DEV&&DEV.role==='hq'&&!(WS&&WS.on);
+function renderWork(){
+  const app=document.getElementById('app'); document.getElementById('tb-t').textContent='稼働する店舗';
+  ['tb-l','tb-r','band','act','who','bar-btns'].forEach(id=>{document.getElementById(id).innerHTML='';}); document.getElementById('modal').innerHTML=''; app.dataset.v='';
+  const w=WS||{loading:true,shops:[]}, foot=`<div class="row"><a class="btn line" id="work-kanri" href="kanri.html" style="text-decoration:none">管理画面へ</a><button class="link" id="work-logout" data-a="logout">ログアウト</button></div>`;
+  const box=h=>`<section class="box" style="max-width:560px;width:100%;margin:0 auto">${h}</section>`;
+  if(w.loading){app.innerHTML=box('<p class="sub" id="work-wait" style="font-size:16px">稼働する店舗を確認しています。</p>');return;}
+  if(w.fail){app.innerHTML=box(`<h2>通信できませんでした</h2><p class="sub">電波の状態を確かめて、もう一度お試しください。</p><div class="row"><button class="btn" id="work-retry" data-a="workretry">もう一度読み込む${CHEV}</button></div>${foot}`);return;}
+  if(!w.shops.length){app.innerHTML=box(`<h2>卓の画面は、このIDでは開けません</h2><p class="sub" id="work-none">このID（全店用）には、稼働する店舗が登録されていません。卓の画面を使うときは、稼働する店舗を登録してもらうか、店舗のIDでログインしてください。管理画面は、これまでどおり使えます。</p>${foot}`);return;}
+  app.innerHTML=box(`<h2>稼働する店舗を選びます</h2>
+    <p class="sub" id="work-note">${w.name?esc(w.name)+'さんのID（全店用）です。':''}選んだ店舗の卓の画面が開き、出勤・受付・接客は、その店舗の記録になります。あとから「稼働する店舗を変える」で変えられます。</p>
+    ${w.was?`<p class="err" id="work-was" role="alert">${esc(w.was)}で出勤中です。別の店舗へ移るときは、先に${esc(w.was)}で退勤を押してください。</p>`:''}
+    <div class="grid" style="gap:10px">${w.shops.map(x=>`<button class="pickc ${x.id===w.current?'keep':''}" id="work-${x.id}" data-a="workshop" data-v="${x.id}" ${w.busy?'disabled':''}><span class="ava">${esc(x.name[0])}</span><span><b>${esc(x.name)}</b><span class="d">${x.id===w.current?'いま選んでいる店舗（このまま続ける）':'この店舗で稼働する'}</span></span></button>`).join('')}</div>
+    ${w.err?`<p class="err" id="work-err" role="alert">${esc(w.err)}</p>`:''}${foot}`);
+}
+async function workFloor(){WS.on=true; WS.was=''; init(); render(); await poll(); pump();}
+async function hqEnter(fromLogin,fromKanri){
+  WS={loading:true,shops:[],current:null,on:false}; render();
+  let r; try{r=await call('app_work_shop',{p_device:DEV.device,p_secret:DEV.secret,p_shop:null});}
+  catch(e){ if(String(e.body).includes('device_not_registered')) return reenroll(); WS={loading:false,fail:true,shops:[],current:null,on:false}; render(); return; }
+  WS={loading:false,shops:r.shops||[],current:r.current||null,name:r.name||'',on:false};
+  /* 稼働する店舗の登録がない全店用のIDは、これまでどおり管理画面へ。管理画面の「卓の画面へ」から来たときは、行き来が止まって見えないよう、理由を表示する */
+  if(!WS.shops.length&&!fromKanri){location.href='kanri.html';return;}
+  if(WS.current&&!fromLogin) return workFloor();
+  render();
+}
+async function pickWork(id){
+  if(!WS||WS.busy||!WS.shops.some(x=>x.id===id)) return;
+  WS.busy=true; WS.err=''; render();
+  try{const r=await call('app_work_shop',{p_device:DEV.device,p_secret:DEV.secret,p_shop:id}); WS={...WS,shops:r.shops||[],current:r.current||null,name:r.name||'',busy:false};}
+  catch(e){ if(String(e.body).includes('device_not_registered')) return reenroll(); WS.busy=false; WS.err=String(e.body).includes('forbidden')?'この店舗は、稼働する店舗として登録されていません。':'通信できませんでした。もう一度お試しください。'; render(); return; }
+  if(WS.current!==id){WS.err='店舗を選べませんでした。もう一度お試しください。'; render(); return;}
+  await workFloor();
+}
 async function entered(d){DEV={device:d.device,secret:d.secret,role:d.role}; store.set('tk_dev',DEV); LG.mode='login'; LG.err=''; LG.busy=false; LG.v++;
-  if(d.role==='hq'){location.href='kanri.html';return;} init(); render(); await poll(); pump();}
+  if(d.role==='hq'){await hqEnter(true);return;} init(); render(); await poll(); pump();}
 async function doLogin(){
   const id=(document.getElementById('lg-id').value||'').trim(), pw=document.getElementById('lg-pw').value||'';
   if(!id){return lgSet({err:'IDを入力してください。'});}
@@ -1074,7 +1116,8 @@ async function enrollDemo(){
 }
 async function boot(){
   DEV=DEV||store.get('tk_dev',null); if(!Q.length) Q=store.get('tk_q',[]);
-  if(DEV&&DEV.role==='hq'){location.href='kanri.html';return;}
+  const fromKanri=location.hash==='#taku'; if(fromKanri){try{history.replaceState(null,'',location.pathname+location.search);}catch(e){}}
+  if(DEV&&DEV.role==='hq'){await hqEnter(false,fromKanri);return;}
   render(); if(!DEV) return;
   await poll(); pump();
 }

@@ -405,6 +405,39 @@ async def run_handover(b,w,h):
     await pa.wait_for_timeout(5600); await pa.evaluate("poll()"); await pa.wait_for_timeout(600)
     print('B: closed -> screen',await pb.text_content('#tb-t'),'| A ->',await pa.text_content('#tb-t'),'| A note',(await pa.text_content('#sync-note')) if await pa.locator('#sync-note').count() else 'none','| open',admin(f"select count(*) from visits where table_id='{tid}' and ended_at is null"))
     print('page errors',ea[:3],eb[:3])
+async def run_hq(b,tag,w,h):
+    # 全店用の個人ごとのID：稼働する店舗を選んで卓の画面を使う（2026-12-06）
+    admin("insert into staff_shops(staff_id,shop_id) values (1,1),(1,2) on conflict do nothing; update devices set revoked_at=now() where role='hq' and revoked_at is null; delete from attendance where staff_id=1 and work_date=(now() at time zone 'Asia/Tokyo')::date")
+    ctx=await b.new_context(viewport={'width':w,'height':h}); pg=await ctx.new_page(); errs=[]
+    pg.on('pageerror',lambda e:errs.append(str(e)))
+    DV="select coalesce(shop_id::text,'null')||'/'||role from devices where role='hq' and revoked_at is null order by registered_at desc limit 1"
+    async def login(i,pw):
+        await pg.wait_for_selector('#lg-id'); await pg.fill('#lg-id',i); await pg.fill('#lg-pw',pw); await pg.click('#lg-go'); await pg.wait_for_selector('#lg-new, [id^="work-"], .kpi',timeout=20000)
+        if await pg.locator('#lg-new').count(): await pg.fill('#lg-new',pw); await pg.fill('#lg-new2',pw); await pg.click('#lg-go'); await pg.wait_for_selector('[id^="work-"], .kpi',timeout=20000)
+    await pg.route('**/rest/v1/rpc/*',handler); await pg.goto(P); await login('kojin-hq','local-test-pass-5')
+    await pg.wait_for_selector('#work-note'); print(tag,'hq login -> title',await pg.text_content('#tb-t'),'| shops',await pg.evaluate("[...document.querySelectorAll('[data-a=workshop]')].map(e=>e.innerText.replace(/\\s+/g,' ')).join(' / ')"),'| note',(await pg.text_content('#work-note'))[:24],'| tabs shown',await pg.locator('nav.tabs').is_visible(),'| db',admin(DV)); await ov(pg,tag,'hqpick'); await pg.screenshot(path=f'/home/claude/a_{tag}_hqpick.png')
+    await pg.click('#work-2'); await pg.wait_for_selector('#add-table',timeout=15000); await saved(pg)
+    print(tag,'picked shop 2 -> who',await pg.text_content('#who'),'| buttons',await pg.evaluate("[...document.querySelectorAll('#bar-btns>*')].map(e=>e.textContent).join('/')"),'| staff',await pg.evaluate("S.staff.map(x=>x.name).join(',')"),'| me',await pg.evaluate("S.me"),'| db',admin(DV),'| event',admin("select action||' '||(after->>'shop_id')||' by '||actor_staff_id from events where action='device.work_shop' order by id desc limit 1"))
+    await pg.click('#in-s1'); await pg.fill('#gs-go','3'); await pg.fill('#gs-gm','2'); await pg.click('#gs-save'); await saved(pg)
+    print(tag,'clock in at shop 2 -> attendance',admin("select string_agg(shop_id::text,',') from attendance where staff_id=1 and work_date=(now() at time zone 'Asia/Tokyo')::date")); await ov(pg,tag,'hqfloor'); await pg.screenshot(path=f'/home/claude/a_{tag}_hqfloor.png')
+    await pg.click('#to-kanri'); await pg.wait_for_selector('.kpi',timeout=20000); print(tag,'to kanri -> url',pg.url.rsplit('/',1)[1],'| shop options',await pg.evaluate("document.querySelectorAll('#shop-sel option').length"))
+    await pg.click('text=卓の画面へ'); await pg.wait_for_selector('#add-table',timeout=15000); print(tag,'kanri -> 卓の画面へ: url',pg.url.rsplit('/',1)[1],'| who',(await pg.text_content('#who'))[:12],'| title',await pg.text_content('#tb-t'))
+    await pg.reload(); await pg.wait_for_selector('#add-table',timeout=15000); print(tag,'reload keeps floor: who',(await pg.text_content('#who'))[:12])
+    await pg.click('#work-change'); await pg.wait_for_selector('#work-note'); print(tag,'change -> warn',await pg.evaluate("(document.getElementById('work-was')||{}).textContent||'none'"),'| current mark',await pg.evaluate("document.querySelector('.pickc.keep .d').textContent"),'| db',admin(DV)); await pg.screenshot(path=f'/home/claude/a_{tag}_hqchange.png')
+    await pg.click('#work-1'); await pg.wait_for_selector('#add-table',timeout=15000); await saved(pg); print(tag,'switched to shop 1 -> who',(await pg.text_content('#who'))[:10],'| db',admin(DV),'| open in-button for me',await pg.locator('#in-s1').count())
+    # データベース側の検査：登録のない店舗・全店用以外の端末は断る
+    CK="""async (sh)=>{try{const r=await call('app_work_shop',{p_device:DEV.device,p_secret:DEV.secret,p_shop:sh}); return 'ok current='+r.current;}catch(e){return String(e.body).includes('forbidden')?'forbidden':'error '+String(e.body).slice(0,60);}}"""
+    print(tag,'server: shop 9000 ->',await pg.evaluate(CK,9000),'| shop 3 ->',await pg.evaluate(CK,3),'| db',admin(DV))
+    admin("delete from staff_shops where staff_id=1 and shop_id=1"); print(tag,'removed from shop 1 -> read',await pg.evaluate(CK,None),'| db',admin(DV)); admin("insert into staff_shops(staff_id,shop_id) values (1,1) on conflict do nothing")
+    await pg.reload(); await pg.wait_for_selector('#work-note'); print(tag,'after removal + reload -> picker, current',await pg.locator('.pickc.keep').count())
+    await pg.click('#work-logout'); await pg.wait_for_selector('#lg-id'); print(tag,'logout from picker -> login screen | live hq devices',admin("select count(*) from devices where role='hq' and revoked_at is null"))
+    # 稼働する店舗の登録がない全店用のID：ログイン→管理画面、「卓の画面へ」→理由を表示（行き来が止まらない）
+    await login('shiken-honbu','local-test-pass-6'); await pg.wait_for_selector('.kpi',timeout=20000); print(tag,'hq without shops: login -> url',pg.url.rsplit('/',1)[1])
+    await pg.click('text=卓の画面へ'); await pg.wait_for_selector('#work-none',timeout=15000); print(tag,'hq without shops: 卓の画面へ -> url',pg.url.rsplit('/',1)[1],'|',(await pg.text_content('#work-none'))[:30]); await pg.screenshot(path=f'/home/claude/a_{tag}_hqnone.png'); await ov(pg,tag,'hqnone')
+    await pg.click('#work-kanri'); await pg.wait_for_selector('.kpi',timeout=20000); print(tag,'管理画面へ -> url',pg.url.rsplit('/',1)[1])
+    await pg.goto(P); await pg.wait_for_selector('.kpi',timeout=20000); print(tag,'hq without shops opens index directly -> url',pg.url.rsplit('/',1)[1])
+    await pg.click('[data-a="logout"]'); await pg.wait_for_selector('#lg-id')
+    print(tag,'hq errors',errs,'| rpc errors',[e for e in CALLS['err'] if 'work_shop' in e[0]][-3:]); await ctx.close()
 async def main():
     async with async_playwright() as p:
         b=await p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox','--allow-file-access-from-files'])
@@ -415,6 +448,8 @@ async def main():
             admin("select public.app__demo_seed(9000,true)"); await run_handover(b,1024,768); admin("select public.app__demo_seed(9000,true)"); await run_handover(b,390,844); print('rpc errors',CALLS['err'][:5]); await b.close(); return
         if os.environ.get('BONLY'):
             admin("select public.app__demo_seed(9000,true)"); await run_backbug(b,'t',1024,768); await run_backbug(b,'m',390,844); print('rpc errors',CALLS['err'][:5]); await b.close(); return
+        if os.environ.get('QONLY'):
+            await run_hq(b,'t',1024,768); await run_hq(b,'m',390,844); await b.close(); return
         if os.environ.get('KONLY'):
             await run_kanri(b,'t',1280,800,False); await run_kanri(b,'m',390,844,False); await b.close(); return
         if os.environ.get('SKIP'):
@@ -429,6 +464,7 @@ async def main():
         await run_login(b,'t',1024,768,True); await run_login(b,'m',390,844,False)
         await run_personal(b,'t',1024,768,True); await run_personal(b,'m',390,844,False)
         await run_kanri(b,'t',1280,800,True); await run_kanri(b,'m',390,844,False)
+        await run_hq(b,'t',1024,768); await run_hq(b,'m',390,844)
         print('rpc calls',CALLS['n'],'rpc errors',CALLS['err'][:5])
         await b.close()
 asyncio.run(main())

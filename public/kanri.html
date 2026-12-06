@@ -275,7 +275,7 @@ function goalSection(){
 }
 
 function renderLogin(){
-  $('top-r').innerHTML='<a class="link" href="./">卓の画面へ</a>'; $('note').innerHTML=''; $('band').innerHTML='';
+  $('top-r').innerHTML='<a class="link" href="index.html#taku">卓の画面へ</a>'; $('note').innerHTML=''; $('band').innerHTML='';
   const setup=LG.mode==='setup';
   $('app').innerHTML=`<section class="box" style="max-width:520px;width:100%;margin:0 auto"><h2>${setup?'最初のパスワードを決めます':'管理画面にログイン'}</h2>
     ${setup?`<p class="sub">ID「${esc(LG.id)}」は、まだパスワードが決まっていません。8文字以上で決めてください。</p>
@@ -328,7 +328,7 @@ async function load(){
 function render(){
   if(!R){$('app').innerHTML='<p class="sub">読み込んでいます。</p>';return;}
   const demo=R.role==='demo', t=R.total, shops=R.allShops||[], keepX=$('mx')?$('mx').parentElement.scrollLeft:0;
-  $('top-r').innerHTML=`<a class="link" href="./">卓の画面へ</a><button class="link" data-a="logout">${demo?'デモを終わる':'ログアウト'}</button>`;
+  $('top-r').innerHTML=`<a class="link" href="index.html#taku">卓の画面へ</a><button class="link" data-a="logout">${demo?'デモを終わる':'ログアウト'}</button>`;
   $('note').innerHTML=demo?'<div class="note">見本データです（本物のお客様・スタッフではありません）。別の端末で「見本店で試す」を操作すると、15秒以内に「見本店」の数字と下の「記録の一覧」に反映されます。</div>':'';
   $('band').innerHTML=`<div class="band"><div class="grp" role="group" aria-label="期間">${[[1,'今日'],[7,'7日間'],[30,'30日間']].map(([d,l])=>`<button data-a="days" data-v="${d}" aria-pressed="${days===d}">${l}</button>`).join('')}</div>
     ${shops.length>1?`<select id="shop-sel" aria-label="店舗"><option value="">${R.role==='manager'?'担当店舗の合計':'全店'}</option>${shops.map(s=>`<option value="${s.id}" ${String(s.id)===String(shop)?'selected':''}>${esc(s.name)}</option>`).join('')}</select>`:`<span>${esc(shops[0]?shops[0].name:'')}</span>`}
