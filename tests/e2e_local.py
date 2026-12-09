@@ -432,7 +432,7 @@ async def run_hq(b,tag,w,h):
     await pg.reload(); await pg.wait_for_selector('#work-note'); print(tag,'after removal + reload -> picker, current',await pg.locator('.pickc.keep').count())
     await pg.click('#work-logout'); await pg.wait_for_selector('#lg-id'); print(tag,'logout from picker -> login screen | live hq devices',admin("select count(*) from devices where role='hq' and revoked_at is null"))
     # 稼働する店舗の登録がない全店用のID：ログイン→管理画面、「卓の画面へ」→理由を表示（行き来が止まらない）
-    await login('shiken-honbu','local-test-pass-6'); await pg.wait_for_selector('.kpi',timeout=20000); print(tag,'hq without shops: login -> url',pg.url.rsplit('/',1)[1])
+    await login('shiken-honbu','local-test-pass-6'); await pg.wait_for_selector('.kpi',timeout=20000); print(tag,'hq without shops: login -> url',pg.url.rsplit('/',1)[1],'| shop options',await pg.evaluate("[...document.querySelectorAll('#shop-sel option')].map(o=>o.textContent).join('/')"),'| ids section (shared hq hides)',await pg.locator('#ids').count())
     await pg.click('text=卓の画面へ'); await pg.wait_for_selector('#work-none',timeout=15000); print(tag,'hq without shops: 卓の画面へ -> url',pg.url.rsplit('/',1)[1],'|',(await pg.text_content('#work-none'))[:30]); await pg.screenshot(path=f'/home/claude/a_{tag}_hqnone.png'); await ov(pg,tag,'hqnone')
     await pg.click('#work-kanri'); await pg.wait_for_selector('.kpi',timeout=20000); print(tag,'管理画面へ -> url',pg.url.rsplit('/',1)[1])
     await pg.goto(P); await pg.wait_for_selector('.kpi',timeout=20000); print(tag,'hq without shops opens index directly -> url',pg.url.rsplit('/',1)[1])
@@ -443,7 +443,7 @@ async def main():
         b=await p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox','--allow-file-access-from-files'])
         import os
         admin("insert into accounts(login_id,kind,shop_id,staff_id) values ('kojin','table',1,2) on conflict do nothing")
-        admin("insert into shops(shop_id,name,area,active,is_demo,opens_at,closes_at) values (2,'試験店2','試験',true,false,'10:00','19:00') on conflict do nothing; insert into accounts(login_id,kind,shop_id,staff_id) values ('kojin-m1','manager',1,1),('kojin-m2','manager',2,1),('kojin-hq','hq',null,1) on conflict do nothing")
+        admin("insert into shops(shop_id,name,area,active,is_demo,opens_at,closes_at) values (2,'試験店2','試験',true,false,'10:00','19:00') on conflict do nothing; insert into accounts(login_id,kind,shop_id,staff_id) values ('kojin-m1','manager',1,1),('kojin-m2','manager',2,1),('kojin-hq','hq',null,1),('shiken-honbu','hq',null,null) on conflict do nothing")
         if os.environ.get('HONLY'):
             admin("select public.app__demo_seed(9000,true)"); await run_handover(b,1024,768); admin("select public.app__demo_seed(9000,true)"); await run_handover(b,390,844); print('rpc errors',CALLS['err'][:5]); await b.close(); return
         if os.environ.get('BONLY'):
