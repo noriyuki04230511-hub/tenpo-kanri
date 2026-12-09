@@ -216,6 +216,7 @@ td.n{text-align:right;font-family:var(--num);font-size:19px;color:var(--blue)} t
 .err{color:var(--red);font-size:14px}
 input[type=date],input[type=time]{font:inherit;min-height:50px;border:1px solid var(--line);border-radius:4px;padding:8px 14px;background:#fff;color:var(--ink);width:100%}
 body.cust-mode{background:var(--surface);padding-bottom:0}
+body.view-mode #app button,body.view-mode #act button,body.view-mode #band button.b-alert{display:none}
 body.cust-mode .tabs,body.start-mode .tabs,body.start-mode .demo{display:none}
 .demo a{min-height:32px;padding:4px 12px;border:1px solid #c9a53a;border-radius:4px;background:#fff;font-size:13px;color:inherit;text-decoration:none;display:inline-flex;align-items:center}
 input[type=password]{font:inherit;min-height:50px;border:1px solid var(--line);border-radius:4px;padding:8px 14px;background:#fff;color:var(--ink);width:100%}
@@ -508,7 +509,7 @@ resvnew(){
 home(){
   const al=alerts(), busy=S.tables.filter(t=>t.v).length;
   const band=`<div class="band"><div class="b-box"><span>店舗</span><b style="font-family:var(--ui);font-size:19px;line-height:2">${esc(S.shop.name||'')}</b></div>
-    <div class="b-main"><small>本日の状況</small><strong>卓を選んで受付を始めます</strong></div>
+    <div class="b-main"><small>本日の状況</small><strong>${VIEW()?'閲覧用（見るだけ）':'卓を選んで受付を始めます'}</strong></div>
     <div class="b-right"><div class="b-stat"><b>${busy}</b> ／ ${S.tables.length} 卓<small>使用中</small></div>
     ${al.length?`<button class="b-alert" id="to-mgr" data-a="role" data-v="mgr">確認が必要<i>${al.length}</i></button>`:''}</div></div>`;
   const body=`
@@ -521,7 +522,7 @@ home(){
         :`<span class="pc"><button class="btn line s" id="out-${s.id}" data-a="clockout" data-id="${s.id}" aria-label="${esc(s.name)}さんの退勤">退勤</button>${s.gl?'':`<button class="un" id="gl-${s.id}" data-a="clockin" data-id="${s.id}">目標を入力</button>`}${un}</span>`}</div>`}).join('')}
       <button class="person add" id="add-help" data-a="go" data-v="help">${PLUS}応援スタッフを追加</button></div></section>
   <section class="sec"><div class="row between"><h2>卓</h2>${(()=>{const rt=[...S.tables].reverse().find(t=>!t.v&&!t.auto); return rt&&S.tables.filter(t=>!t.auto).length>1?`<button class="link" id="rm-table" data-a="ask" data-k="table" data-id="${rt.id}" data-n="${esc(rt.name)}">空いている卓を1つ減らす</button>`:'';})()}</div>
-    <div class="grid g3">${S.tables.map(t=>tile(t)).join('')}<button class="tile addt" id="add-table" data-a="addtable">${PLUS}卓を追加</button></div></section>
+    <div class="grid g3">${S.tables.map(t=>tile(t,VIEW())).join('')}${VIEW()?'':`<button class="tile addt" id="add-table" data-a="addtable">${PLUS}卓を追加</button>`}</div></section>
   <section class="sec"><div class="row between"><h2>これからの予約</h2><button class="link" id="to-resv" data-a="tab" data-v="resv">予約の一覧・登録${CHEV}</button></div>
     ${(()=>{const up=S.resv.filter(r=>['booked','seated'].includes(r.st)).sort((a,b)=>a.at-b.at).slice(0,3);
       return up.length?`<div>${up.map(r=>resvRow(r,false)).join('')}</div>`:'<p class="sub" style="font-size:15px">これからの予約はありません。</p>';})()}
@@ -762,13 +763,14 @@ function viewMgr(){
 function render(){
   renderModal();
   document.body.classList.toggle('start-mode',!DEV||hqPick());
+  document.body.classList.toggle('view-mode',VIEW()&&!hqPick());
   if(!DEV){renderStart();return;}
   if(hqPick()){renderWork();return;}
   if(!S.ready){document.getElementById('tb-t').textContent='店舗管理システム';document.getElementById('app').innerHTML='<p class="sub" style="font-size:16px">データベースに接続しています。数秒お待ちください。</p>';return;}
   const tbl=S.devRole==='table';
   document.getElementById('mgr-label').textContent=tbl?'お知らせ':'店長';
-  document.getElementById('who').textContent=S.shop.demo?'試作用のデータです（本物のお客様・スタッフではありません）':`${S.shop.name||''}（本番の記録）${S.me&&S.staff.some(x=>x.id===S.me)?'　'+staffName(S.me)+'さんのIDでログイン中':''}`;
-  document.getElementById('bar-btns').innerHTML=(S.shop.demo?'<button id="demo-reset" data-a="reset">最初に戻す</button>':'')+(tbl?'':'<a id="to-kanri" href="kanri.html">管理画面</a>')+(DEV.role==='hq'&&WS&&WS.shops.length>1?'<button id="work-change" data-a="workchange">稼働する店舗を変える</button>':'')+'<button id="logout" data-a="logout">'+(S.shop.demo?'見本店を終わる':'ログアウト')+'</button>';
+  document.getElementById('who').textContent=S.shop.demo?'試作用のデータです（本物のお客様・スタッフではありません）':`${S.shop.name||''}（本番の記録）${VIEW()?'　閲覧用のID（見るだけ）':S.me&&S.staff.some(x=>x.id===S.me)?'　'+staffName(S.me)+'さんのIDでログイン中':''}`;
+  document.getElementById('bar-btns').innerHTML=(S.shop.demo?'<button id="demo-reset" data-a="reset">最初に戻す</button>':'')+(tbl?'':'<a id="to-kanri" href="kanri.html">管理画面</a>')+(DEV.role==='hq'&&WS&&WS.shops.length>1?`<button id="work-change" data-a="workchange">${VIEW()?'見る店舗を変える':'稼働する店舗を変える'}</button>`:'')+'<button id="logout" data-a="logout">'+(S.shop.demo?'見本店を終わる':'ログアウト')+'</button>';
   const mgr=S.role==='mgr', cust=!mgr&&CUST.includes(S.screen), rsc=!mgr&&RSCREEN.includes(S.screen);
   const v=mgr?viewMgr():(views[S.screen]||views.home)();
   document.body.classList.toggle('cust-mode',cust);
@@ -941,6 +943,7 @@ const A={
 document.addEventListener('click',e=>{const el=e.target.closest('[data-a]'); if(!el||el.disabled) return; const a=el.dataset.a, f=A[a]; if(!f) return;
   if(START.includes(a)){f(el.dataset);return;}
   if(!S.ready) return;
+  if(VIEW()&&!VIEW_OK.includes(a)){S.note={tid:null,txt:'閲覧用のIDのため、この画面では操作できません（見るだけです）。'}; S.screen='home'; render(); return;}
   S.note=null; const before=S.screen+S.role; if(SNAP.includes(a)) snap(); f(el.dataset);
   if(VSYNC.includes(a)){const v=V(); if(v) pushVisit(v);}
   render(); if(S.screen+S.role!==before) window.scrollTo(0,0);});
@@ -1040,18 +1043,22 @@ function lgSet(o){Object.assign(LG,o); LG.v++; render();}
 /* 全店用のIDは店舗が決まっていないため、そのままでは卓の画面を開けない。稼働する店舗として登録された店舗の中から選ぶ */
 let WS=null;
 const hqPick=()=>!!DEV&&DEV.role==='hq'&&!(WS&&WS.on);
+/* 閲覧用の全店ID（個人に紐づかない全店用のID）：卓の画面は見るだけ。書き込みはデータベースでも断る */
+const VIEW=()=>!!(DEV&&DEV.role==='hq'&&WS&&WS.view);
+const VIEW_OK=['tab','role','home'];
 function renderWork(){
-  const app=document.getElementById('app'); document.getElementById('tb-t').textContent='稼働する店舗';
+  const app=document.getElementById('app'); document.getElementById('tb-t').textContent=WS&&WS.view?'見る店舗':'稼働する店舗';
   ['tb-l','tb-r','band','act','who','bar-btns'].forEach(id=>{document.getElementById(id).innerHTML='';}); document.getElementById('modal').innerHTML=''; app.dataset.v='';
   const w=WS||{loading:true,shops:[]}, foot=`<div class="row"><a class="btn line" id="work-kanri" href="kanri.html" style="text-decoration:none">管理画面へ</a><button class="link" id="work-logout" data-a="logout">ログアウト</button></div>`;
   const box=h=>`<section class="box" style="max-width:560px;width:100%;margin:0 auto">${h}</section>`;
   if(w.loading){app.innerHTML=box('<p class="sub" id="work-wait" style="font-size:16px">稼働する店舗を確認しています。</p>');return;}
   if(w.fail){app.innerHTML=box(`<h2>通信できませんでした</h2><p class="sub">電波の状態を確かめて、もう一度お試しください。</p><div class="row"><button class="btn" id="work-retry" data-a="workretry">もう一度読み込む${CHEV}</button></div>${foot}`);return;}
   if(!w.shops.length){app.innerHTML=box(`<h2>卓の画面は、このIDでは開けません</h2><p class="sub" id="work-none">このID（全店用）には、稼働する店舗が登録されていません。卓の画面を使うときは、稼働する店舗を登録してもらうか、店舗のIDでログインしてください。管理画面は、これまでどおり使えます。</p>${foot}`);return;}
-  app.innerHTML=box(`<h2>稼働する店舗を選びます</h2>
-    <p class="sub" id="work-note">${w.name?esc(w.name)+'さんのID（全店用）です。':''}選んだ店舗の卓の画面が開き、出勤・受付・接客は、その店舗の記録になります。あとから「稼働する店舗を変える」で変えられます。</p>
+  app.innerHTML=box((w.view?`<h2>見る店舗を選びます</h2>
+    <p class="sub" id="work-note">閲覧用のID（全店用）です。選んだ店舗の卓の画面を、いまの状態で見られます（5秒ごとに更新）。出勤・受付・接客などの操作はできません。あとから「見る店舗を変える」で変えられます。</p>`:`<h2>稼働する店舗を選びます</h2>
+    <p class="sub" id="work-note">${w.name?esc(w.name)+'さんのID（全店用）です。':''}選んだ店舗の卓の画面が開き、出勤・受付・接客は、その店舗の記録になります。あとから「稼働する店舗を変える」で変えられます。</p>`)+`
     ${w.was?`<p class="err" id="work-was" role="alert">${esc(w.was)}で出勤中です。別の店舗へ移るときは、先に${esc(w.was)}で退勤を押してください。</p>`:''}
-    <div class="grid" style="gap:10px">${w.shops.map(x=>`<button class="pickc ${x.id===w.current?'keep':''}" id="work-${x.id}" data-a="workshop" data-v="${x.id}" ${w.busy?'disabled':''}><span class="ava">${esc(x.name[0])}</span><span><b>${esc(x.name)}</b><span class="d">${x.id===w.current?'いま選んでいる店舗（このまま続ける）':'この店舗で稼働する'}</span></span></button>`).join('')}</div>
+    <div class="grid" style="gap:10px">${w.shops.map(x=>`<button class="pickc ${x.id===w.current?'keep':''}" id="work-${x.id}" data-a="workshop" data-v="${x.id}" ${w.busy?'disabled':''}><span class="ava">${esc(x.name[0])}</span><span><b>${esc(x.name)}</b><span class="d">${x.id===w.current?'いま選んでいる店舗（このまま続ける）':w.view?'この店舗を見る':'この店舗で稼働する'}</span></span></button>`).join('')}</div>
     ${w.err?`<p class="err" id="work-err" role="alert">${esc(w.err)}</p>`:''}${foot}`);
 }
 async function workFloor(){WS.on=true; WS.was=''; init(); render(); await poll(); pump();}
@@ -1059,7 +1066,7 @@ async function hqEnter(fromLogin,fromKanri){
   WS={loading:true,shops:[],current:null,on:false}; render();
   let r; try{r=await call('app_work_shop',{p_device:DEV.device,p_secret:DEV.secret,p_shop:null});}
   catch(e){ if(String(e.body).includes('device_not_registered')) return reenroll(); WS={loading:false,fail:true,shops:[],current:null,on:false}; render(); return; }
-  WS={loading:false,shops:r.shops||[],current:r.current||null,name:r.name||'',on:false};
+  WS={loading:false,shops:r.shops||[],current:r.current||null,name:r.name||'',view:!!r.view,on:false};
   /* 稼働する店舗の登録がない全店用のIDは、これまでどおり管理画面へ。管理画面の「卓の画面へ」から来たときは、行き来が止まって見えないよう、理由を表示する */
   if(!WS.shops.length&&!fromKanri){location.href='kanri.html';return;}
   if(WS.current&&!fromLogin) return workFloor();
@@ -1068,7 +1075,7 @@ async function hqEnter(fromLogin,fromKanri){
 async function pickWork(id){
   if(!WS||WS.busy||!WS.shops.some(x=>x.id===id)) return;
   WS.busy=true; WS.err=''; render();
-  try{const r=await call('app_work_shop',{p_device:DEV.device,p_secret:DEV.secret,p_shop:id}); WS={...WS,shops:r.shops||[],current:r.current||null,name:r.name||'',busy:false};}
+  try{const r=await call('app_work_shop',{p_device:DEV.device,p_secret:DEV.secret,p_shop:id}); WS={...WS,shops:r.shops||[],current:r.current||null,name:r.name||'',view:!!r.view,busy:false};}
   catch(e){ if(String(e.body).includes('device_not_registered')) return reenroll(); WS.busy=false; WS.err=String(e.body).includes('forbidden')?'この店舗は、稼働する店舗として登録されていません。':'通信できませんでした。もう一度お試しください。'; render(); return; }
   if(WS.current!==id){WS.err='店舗を選べませんでした。もう一度お試しください。'; render(); return;}
   await workFloor();
