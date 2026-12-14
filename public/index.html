@@ -381,7 +381,7 @@ const qn=(g,k)=>(g.q&&+g.q[k])||1; /* 獲得の件数。入力がなければ1 *
 const wq=g=>g.w.reduce((a,k)=>a+qn(g,k),0);
 /* 押し間違いの取り消し。消す前に必ず「このデータは残りません」を出す */
 let MD=null, MV=0;
-const UERR={in_use:'すでに接客の記録に使われているため、取り消せません。',not_found:'すでに取り消されています。',last_table:'卓は1つ以上必要です。最後の1つは消せません。',auto_table:'予約のために用意された卓です。予約の画面で操作してください。',bad_request:'取り消せませんでした。'};
+const UERR={in_use:'すでに接客の記録に使われているため、取り消せません。',not_found:'すでに取り消されています。',last_table:'卓は1つ以上必要です。最後の1つは消せません。',auto_table:'予約のために用意された卓です。予約の画面で操作してください。',bad_request:'取り消せませんでした。',fix_not_allowed:'取り消しは、店長・巡回の確認が必要です。確認の時間（5分）が過ぎた可能性があります。もう一度お試しください。'};
 const meFirst=l=>S.me?[...l.filter(s=>s.id===S.me),...l.filter(s=>s.id!==S.me)]:l;
 const meTag=id=>S.me&&id===S.me?'<span class="metag">自分</span>':'';
 const inUse=id=>S.tables.some(t=>t.v&&(t.v.recv===id||t.v.segs.some(g=>g.sid===id)));
@@ -389,6 +389,12 @@ const endLink=(t)=>`<div class="row"><button class="link" id="hear-end" data-a="
 function endHear(){const v=V(); if(!v) return; if(!v.h) v.by='none'; S.draft={}; closeVisit('lost');}
 function modalHtml(){
   if(!MD) return '';
+  if(MD.k==='fixauth') return `<div class="ovl"><div class="dlg" role="alertdialog" aria-modal="true" aria-labelledby="dlg-t" aria-describedby="dlg-sub"><h2 id="dlg-t">店長・巡回の確認が必要です</h2>
+    <p class="sub" id="dlg-sub">${esc(MD.what||'この操作')}は、保存した記録を書き換えるため、店長または巡回の方の確認が必要です。店長・巡回の方が、ご自分のIDとパスワードを入れてください。確認すると、この端末で5分間修正できます。確認した人は履歴に残ります。</p>
+    <label for="fa-id">店長・巡回の方のID<input type="text" id="fa-id" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(MD.id||'')}"></label>
+    <label for="fa-pw">パスワード<input type="password" id="fa-pw" autocomplete="off"></label>
+    ${MD.err?`<p class="err" id="fa-err" role="alert">${esc(MD.err)}</p>`:''}
+    <div class="acts"><button class="btn line" id="dlg-no" data-a="mno" ${MD.busy?'disabled':''}>やめる</button><button class="btn" id="fa-ok" data-a="faok" ${MD.busy?'disabled':''}>${MD.busy?'確認しています':'確認する'}</button></div></div></div>`;
   if(MD.k==='dupresv') return `<div class="ovl"><div class="dlg" role="alertdialog" aria-modal="true" aria-labelledby="dlg-t" aria-describedby="dlg-sub"><h2 id="dlg-t">同時刻にすでに予約が入っていますが、登録を進めますか？</h2>
     <p class="sub" id="dlg-sub">同じ日・同じ時刻の予約が、すでに${esc(MD.n)}件あります。</p>
     <div class="acts"><button class="btn line" id="dlg-no" data-a="mno">キャンセル</button><button class="btn" id="dlg-yes" data-a="myes">登録する</button></div></div></div>`;
@@ -404,6 +410,20 @@ function modalHtml(){
     <div class="acts"><button class="btn line" id="dlg-no" data-a="mno" ${MD.busy?'disabled':''}>やめる</button><button class="btn danger" id="dlg-yes" data-a="myes" ${MD.busy?'disabled':''}>${MD.busy?'取り消しています':esc(tt[1])}</button></div></div></div>`;
 }
 function renderModal(){const c=document.getElementById('modal'); if(c.dataset.v===String(MV)) return; c.dataset.v=String(MV); c.innerHTML=modalHtml(); const b=document.getElementById('dlg-no'); if(b) b.focus();}
+/* 記録の修正（完了時刻・取り消し・受付の取り消し・成約の取り消し）は、店長・巡回だけ。見本店は誰でも */
+const fixOk=()=>!!(S.shop&&S.shop.demo)||!!(S.fix&&(S.fix.own||(S.fix.until&&S.fix.until>now()+5000)));
+function fixGate(what,next){ if(fixOk()){next(); return true;} MD={k:'fixauth',what,next,err:'',busy:false}; MV++; return false; }
+const FAERR={login_failed:'IDかパスワードが違います。',locked:'失敗が続いたため、5分間は確認できません。',need_setup:'このIDは、まだパスワードが決まっていません。先にログインの画面で決めてください。',not_allowed:'このIDでは確認できません。この店舗の店長・巡回の方のIDを入れてください。',view_only:'この端末では修正できません。'};
+async function fixAuth(){const m=MD; if(!m||m.k!=='fixauth'||m.busy) return;
+  const id=(document.getElementById('fa-id')||{}).value||'', pw=(document.getElementById('fa-pw')||{}).value||'';
+  m.id=id.trim(); if(!m.id||!pw){m.err='IDとパスワードを入れてください。'; MV++; render(); return;}
+  m.busy=true; m.err=''; MV++; render();
+  try{const f=await call('app_fix_auth',{p_device:DEV.device,p_secret:DEV.secret,p_id:m.id,p_password:pw});
+    if(f&&f.ok){S.fix={...(S.fix||{}),name:f.name,until:f.until}; MD=null; MV++; const n=m.next; if(n) n(); render(); return;}
+    m.err=FAERR[f&&f.error]||'確認できませんでした。'; }
+  catch(e){m.err=String(e&&e.body||'').includes('view_only')?FAERR.view_only:'通信できませんでした。つながってから、もう一度お試しください。';}
+  m.busy=false; MV++; render();}
+async function fixEnd(){ try{await call('app_fix_auth',{p_device:DEV.device,p_secret:DEV.secret,p_id:'',p_password:''});}catch(e){} if(S.fix){S.fix.until=null; S.fix.name=null;} render(); }
 async function undoCall(m){
   for(let i=0;i<25&&(Q.length||busy);i++) await sleep(200);
   try{
@@ -853,7 +873,7 @@ function render(){
   const tbl=S.devRole==='table';
   document.getElementById('mgr-label').textContent=tbl?'お知らせ':'店長';
   document.getElementById('who').textContent=S.shop.demo?'試作用のデータです（本物のお客様・スタッフではありません）':`${S.shop.name||''}（本番の記録）${VIEW()?'　閲覧用のID（見るだけ）':S.me&&S.staff.some(x=>x.id===S.me)?'　'+staffName(S.me)+'さんのIDでログイン中':''}`;
-  document.getElementById('bar-btns').innerHTML=(S.shop.demo?'<button id="demo-reset" data-a="reset">最初に戻す</button>':'')+(tbl?'':'<a id="to-kanri" href="kanri.html">管理画面</a>')+(DEV.role==='hq'&&WS&&WS.shops.length>1?`<button id="work-change" data-a="workchange">${VIEW()?'見る店舗を変える':'稼働する店舗を変える'}</button>`:'')+'<button id="logout" data-a="logout">'+(S.shop.demo?'見本店を終わる':'ログアウト')+'</button>';
+  document.getElementById('bar-btns').innerHTML=(S.shop.demo?'<button id="demo-reset" data-a="reset">最初に戻す</button>':'')+(tbl?'':'<a id="to-kanri" href="kanri.html">管理画面</a>')+(DEV.role==='hq'&&WS&&WS.shops.length>1?`<button id="work-change" data-a="workchange">${VIEW()?'見る店舗を変える':'稼働する店舗を変える'}</button>`:'')+(S.fix&&!S.fix.own&&S.fix.until&&S.fix.until>now()&&!S.shop.demo?`<button id="fix-end" data-a="fixend" title="店長・巡回の確認を終える">修正の確認中：${esc(S.fix.name||'')}さん（${hm(S.fix.until)}まで）を終える</button>`:'')+'<button id="logout" data-a="logout">'+(S.shop.demo?'見本店を終わる':'ログアウト')+'</button>';
   const mgr=S.role==='mgr', cust=!mgr&&CUST.includes(S.screen), rsc=!mgr&&RSCREEN.includes(S.screen);
   const v=mgr?viewMgr():(views[S.screen]||views.home)();
   document.body.classList.toggle('cust-mode',cust);
@@ -918,10 +938,13 @@ const A={
  home(){S.screen='home';S.changing=false;S.afterPick=false;S.hist=[];},
  ask(d){MD={k:d.k,id:d.id,n:d.n||''}; MV++;},
  mno(){MD=null; MV++;},
- myes(){const m=MD; if(!m||m.busy) return; if(m.k==='dupresv'){MD=null; MV++; if(S.rf){S.rf.ok=true; A.rsave();} return;} if(m.k==='endhear'){MD=null; MV++; endHear(); window.scrollTo(0,0); return;} if(m.k==='void'){MD=null; MV++; A.back({sure:'1'}); window.scrollTo(0,0); return;} m.busy=true; MV++; undoCall(m);},
+ myes(){const m=MD; if(!m||m.busy) return; if(m.k==='dupresv'){MD=null; MV++; if(S.rf){S.rf.ok=true; A.rsave();} return;} if(m.k==='endhear'){MD=null; MV++; endHear(); window.scrollTo(0,0); return;} if(m.k==='void'){MD=null; MV++; fixGate('受付の取り消し',()=>{A.back({sure:'1'}); window.scrollTo(0,0);}); return;} MD=null; fixGate('取り消し',()=>{MD=m; m.busy=true; MV++; undoCall(m);}); MV++;},
+ faok(){fixAuth();},
+ fixend(){fixEnd();},
  back(d){const h=S.hist; if(!h.length) return;
    if(!(d&&d.sure)){const c0=V(); if(c0){const p0=JSON.parse(h[h.length-1]), t0=(p0.tables||[]).find(x=>x.id===S.tid), o0=t0&&t0.v; if(!o0||o0.id!==c0.id){MD={k:'void',id:'',n:''}; MV++; return;}}}
-   const role=S.role, cur=V(), tid=S.tid; S={...JSON.parse(h.pop()),hist:h,role};
+   if(!fixOk()){const c1=V(); if(c1&&c1.result==='won'){const p1=JSON.parse(h[h.length-1]), t1=(p1.tables||[]).find(x=>x.id===S.tid), o1=t1&&t1.v; if(o1&&o1.id===c1.id&&o1.result!=='won'){fixGate('成約の取り消し',()=>A.back({...(d||{}),sure:'1'})); return;}}}
+   const role=S.role, cur=V(), tid=S.tid; S={...JSON.parse(h.pop()),hist:h,role,fix:S.fix};
    const t=S.tables.find(x=>x.id===tid), old=t&&t.v;
    if(cur&&(!old||old.id!==cur.id)) rpcQ('app_save_visit',{p_visit:{id:cur.id,void:true,rev:cur.rev}});
    else if(old) pushVisit(old);},
@@ -1018,6 +1041,7 @@ const A={
    if(t<x.s){f.err=`開始（${hm(x.s)}）より後の時刻にしてください。`;return;}
    if(t>now()){f.err=`まだ来ていない時刻です。いまは ${hm(now())} です。`;return;}
    if(x.e&&hm(t)===hm(x.e)){f.err='いまの完了時刻と同じです。直す必要がなければ「やめる」を押してください。';return;}
+   if(!fixOk()){fixGate(x.e?'完了時刻の修正':'時刻を指定した完了',()=>A.pfsave()); return;}
    const from=x.fx?x.fx.from:(x.e||now());
    x.fx={from,at:now(),by:f.by}; x.e=t; S.pf=null; S.hist.pop(); S.screen='after'; pushVisit(v); autoSurvey();},
  movenone(){const v=V(); if(needFc(v)) return; v.move.none=true; autoSurvey();},
@@ -1075,7 +1099,7 @@ function rpcQ(fn,args,key){
   Q.push({fn,args,key}); store.set('tk_q',Q); pump();
 }
 /* 保存を断られたとき、黙って元の画面に戻さず、理由を出す（お客様の情報は出さない） */
-const SERR={won_needs_product:'「獲得した」商材が無いため、成約として保存できませんでした。',won_product_needs_won_close:'「獲得した」商材があるため、成約なしでは終了できません。',hearing_incomplete:'ヒアリングの項目がそろっていないため、保存できませんでした。',bad_proc_time:'完了時刻が開始より前のため、保存できませんでした。'};
+const SERR={won_needs_product:'「獲得した」商材が無いため、成約として保存できませんでした。',won_product_needs_won_close:'「獲得した」商材があるため、成約なしでは終了できません。',hearing_incomplete:'ヒアリングの項目がそろっていないため、保存できませんでした。',bad_proc_time:'完了時刻が開始より前のため、保存できませんでした。',fix_not_allowed:'記録の修正は、店長・巡回の確認が必要です。確認の時間（5分）が過ぎた可能性があります。'};
 function saveRefused(fn,body){if(fn!=='app_save_visit'||MD) return; const k=Object.keys(SERR).find(x=>body.includes(x));
   MD={k:'',id:'',n:'',title:'保存できませんでした',err:(SERR[k]||'この操作は保存できませんでした。')+'画面を最新の状態に戻しました。もう一度操作してください。続く場合は、卓の名前と時刻を責任者に伝えてください。'}; MV++; render();}
 function pushVisit(v,closed){const p=JSON.parse(JSON.stringify(v)); if(closed) p.closed=true; rpcQ('app_save_visit',{p_visit:p},'v:'+v.id);}
@@ -1093,7 +1117,7 @@ async function pump(){
 function applyFloor(f,conf){
   const cv=V(), cid=cv&&cv.id, crev=cv&&cv.rev, csc=S.screen, ctid=S.tid;
   skew=f.now-Date.now();
-  S.devRole=f.role; S.me=f.me||null; S.companies=f.companies||[]; S.staff=f.staff; S.tables=f.tables; S.closed=f.closed; S.resv=f.resv; S.feed=f.feed; S.surveys=f.surveys; S.surveyAvg=f.surveyAvg; S.shop=f.shop; S.ready=true;
+  S.devRole=f.role; S.me=f.me||null; S.fix=f.fix||null; S.companies=f.companies||[]; S.staff=f.staff; S.tables=f.tables; S.closed=f.closed; S.resv=f.resv; S.feed=f.feed; S.surveys=f.surveys; S.surveyAvg=f.surveyAvg; S.shop=f.shop; S.ready=true;
   if(cid&&VSCR.includes(csc)){const nv=V();
     if(!nv||nv.id!==cid){ if(conf===cid||S.role==='staff'){S.screen='home'; S.hist=[]; S.note={tid:null,txt:`${T()?'卓'+esc(tnum(T()))+'の':'この卓の'}接客は、別の端末で終了しました。`};} }
     else if(conf===cid||(typeof crev==='number'&&nv.rev>crev&&otherDev(nv))){ if(S.role==='staff'){S.tid=ctid; S.hist=[]; openVisit(); S.note={tid:ctid,txt:`別の端末で操作が進んだため、この画面をいまの段階（${tableState(T()).l}）に合わせました。`};} }

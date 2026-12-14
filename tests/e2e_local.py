@@ -16,7 +16,7 @@ async def handler(route):
     assert re.fullmatch(r'app_[a-z_]+',fn), fn
     assert req.headers.get('apikey'), 'no apikey'
     body=json.loads(req.post_data or '{}')
-    ty=lambda k:'uuid' if (fn=='app_survey' and k=='p_visit') else 'text' if (k=='p_id' and fn in ('app_login','app_set_password','app_change_password','app_undo')) else T[k]
+    ty=lambda k:'uuid' if (fn=='app_survey' and k=='p_visit') else 'text' if (k=='p_id' and fn in ('app_login','app_set_password','app_change_password','app_undo','app_fix_auth')) else T[k]
     args=', '.join(f"{k} => "+(f"(:'j'::jsonb->'{k}')" if ty(k)=='jsonb' else f"(:'j'::jsonb->>'{k}')::{ty(k)}") for k in body)
     r=psql(f"set role anon;\nselect public.{fn}({args});\n",json.dumps(body))
     CALLS['n']+=1
@@ -505,12 +505,78 @@ async def run_checks(b,tag,w,h):
     R=admin("select json_build_object('senior',(public.app__check_report(array[9000],(now() at time zone 'Asia/Tokyo')::date,(now() at time zone 'Asia/Tokyo')::date))->'senior','handover',(public.app__check_report(array[9000],(now() at time zone 'Asia/Tokyo')::date,(now() at time zone 'Asia/Tokyo')::date))->'handover')")
     print(tag,'report today (demo shop):',R)
     print(tag,'errors',errs[:3])
+async def run_fix(b,tag,w,h):
+    # 記録の修正は店長・巡回だけ（手元の使い捨てデータベース。試験店1、kojin＝修正できないスタッフ、kojin-m1＝修正できる人）
+    admin("update staff set can_fix=(staff_id=1); update accounts set pass_hash=extensions.crypt('local-test-pass-3',extensions.gen_salt('bf')),failed=0,locked_until=null where login_id in ('kojin','kojin-m1'); delete from fix_approvals; update visits set ended_at=now(), phase='closed' where shop_id=1 and ended_at is null")
+    ctx=await b.new_context(viewport={'width':w,'height':h}); pg=await ctx.new_page(); errs=[]
+    pg.on('pageerror',lambda e:errs.append(str(e)))
+    await pg.route('**/rest/v1/rpc/*',handler); await pg.goto(P); await pg.wait_for_selector('#lg-id')
+    await pg.fill('#lg-id','kojin'); await pg.fill('#lg-pw','local-test-pass-3'); await pg.click('#lg-go'); await pg.wait_for_selector('#add-table',timeout=15000)
+    print(tag,'fix state',await pg.evaluate("JSON.stringify(S.fix)"))
+    if await tiles(pg).count()==0: await pg.click('#add-table'); await saved(pg)
+    for sid in ['s1','s2']:
+        if await pg.locator('#in-'+sid).count(): await pg.click('#in-'+sid); await pg.fill('#gs-go','1'); await pg.fill('#gs-gm','1'); await pg.click('#gs-save'); await saved(pg)
+    # ③受付の取り消し → 確認の画面
+    await tiles(pg).nth(0).click(); await pg.locator('[data-a="recv"]').first.click(); await pg.click('#type-out'); await saved(pg)
+    await pg.click('#go-back')
+    if await pg.locator('#dlg-yes').count(): await pg.click('#dlg-yes')
+    await pg.wait_for_selector('#fa-id'); print(tag,'void -> dialog:',await pg.text_content('#dlg-t')); await ov(pg,tag,'fixauth')
+    await pg.fill('#fa-id','kojin'); await pg.fill('#fa-pw','local-test-pass-3'); await pg.click('#fa-ok'); await pg.wait_for_selector('#fa-err'); print(tag,'staff id ->',await pg.text_content('#fa-err'))
+    await pg.fill('#fa-id','kojin-m1'); await pg.fill('#fa-pw','wrong-pass-x'); await pg.click('#fa-ok'); await pg.wait_for_function("document.getElementById('fa-err')&&document.getElementById('fa-err').textContent.includes('違います')"); print(tag,'wrong pw ->',await pg.text_content('#fa-err'))
+    await pg.fill('#fa-id','kojin-m1'); await pg.fill('#fa-pw','local-test-pass-3'); await pg.click('#fa-ok'); await gone(pg); await saved(pg)
+    print(tag,'approved: bar',await pg.locator('#fix-end').count(),await pg.text_content('#fix-end') if await pg.locator('#fix-end').count() else '','| open visits shop1',admin("select count(*) from visits where shop_id=1 and ended_at is null"),'| void event approver',admin("select after->>'approved_by' from events where action='visit.void' order by id desc limit 1"),admin("select before->>'approved_by' from events where action='visit.void' order by id desc limit 1"))
+    await pg.click('#fix-end'); await pg.wait_for_timeout(800); print(tag,'ended approval: bar',await pg.locator('#fix-end').count(),'| rows',admin("select count(*) from fix_approvals"))
+    # ②出勤の取り消し → 確認なしでは止まる。サーバーも断る
+    if await pg.locator('#go-home').count(): await pg.click('#go-home')
+    r=await pg.evaluate("call('app_undo',{p_device:DEV.device,p_secret:DEV.secret,p_kind:'clock_in',p_id:'s2'}).then(r=>JSON.stringify(r).slice(0,60))")
+    print(tag,'server undo without approval ->',r)
+    if await pg.locator('#un-s2').count():
+        await pg.click('#un-s2'); await pg.click('#dlg-yes'); await pg.wait_for_selector('#fa-id'); print(tag,'undo -> dialog',await pg.text_content('#dlg-sub'))
+        await pg.click('#dlg-no'); await gone(pg)
+    # ④成約の取り消し・①完了時刻の修正：サーバーが断ること（古い画面からの保存）
+    await tiles(pg).nth(0).click(); await pg.locator('[data-a="recv"]').first.click(); await pg.click('#type-out'); await hear(pg,'50代'); await pg.click('#sh-done'); await pg.locator('[data-a="pick"]').first.click()
+    await pg.click('#w-carrier'); await pg.click('#serve-won'); await pg.click('#ho-no'); await pg.locator('[data-a="procwho"]').first.click(); await saved(pg)
+    n=0
+    while await pg.locator('#go-back').count() and not await pg.locator('#fa-id').count() and n<6:
+        await pg.click('#go-back'); n+=1; await pg.wait_for_timeout(250)
+    print(tag,'back x',n,'past won -> dialog',await pg.locator('#fa-id').count(),'| result still',await pg.evaluate("V()&&V().result"),'| db',admin("select result from visits where shop_id=1 and ended_at is null"))
+    await pg.click('#dlg-no'); await gone(pg)
+    if await pg.locator('#go-home').count(): await pg.click('#go-home')
+    await pg.click('#table-'+await pg.evaluate("S.tables.find(t=>t.v).id")); await pg.wait_for_timeout(300)
+    if await pg.locator('#ho-no').count(): await pg.click('#ho-no')
+    if await pg.locator('[data-a="procwho"]').count(): await pg.locator('[data-a="procwho"]').first.click(); await saved(pg)
+    print(tag,'reopened ->',await pg.text_content('#tb-t'),'| setup',await pg.evaluate("JSON.stringify(V().setup)"),'| acts',await pg.evaluate("[...new Set([...document.querySelectorAll('#app [data-a]')].map(e=>e.dataset.a+'#'+e.id))].slice(0,12).join(' ')"))
+    await pg.click('#setup-sim-1'); await pg.click('#setup-dev-0')
+    await pg.click('#setup-late'); await pg.fill('#pf-time',await pg.evaluate("hm(now())")); await pg.locator('[data-a="pfby"]').first.click(); await pg.click('#pf-save'); await pg.wait_for_selector('#fa-id'); print(tag,'time fix -> dialog',await pg.text_content('#dlg-t'))
+    await pg.fill('#fa-id','kojin-m1'); await pg.fill('#fa-pw','local-test-pass-3'); await pg.click('#fa-ok'); await gone(pg); await saved(pg)
+    print(tag,'fixed after approval: count',admin("select p.ended_at is not null, p.fix_count from visit_procedures p join visits v on v.id=p.visit_id where v.shop_id=1 and p.kind='setup' order by v.started_at desc limit 1"),'| approver',admin("select after->>'approved_by' from events where action='procedure.end_fix' order by id desc limit 1"))
+    # 成約の取り消し：確認なしの保存はデータベースが断る／確認ありなら通る
+    await pg.evaluate("fixEnd()"); await pg.wait_for_timeout(500)
+    msg=await pg.evaluate("""(async()=>{const v=JSON.parse(JSON.stringify(V())); v.phase='serving'; v.result=null; v.setup={}; v.move={}; pushVisit(v);
+      for(let i=0;i<40&&!document.getElementById('dlg-err');i++) await new Promise(r=>setTimeout(r,150)); const e=document.getElementById('dlg-err'); return e?e.textContent:'none'})()""")
+    print(tag,'unwon without approval ->',msg[:40],'| db',admin("select coalesce(result,'null') from visits where shop_id=1 and ended_at is null"))
+    await pg.click('#dlg-no'); await gone(pg)
+    ok=await pg.evaluate("call('app_fix_auth',{p_device:DEV.device,p_secret:DEV.secret,p_id:'kojin-m1',p_password:'local-test-pass-3'}).then(r=>r.ok)")
+    await pg.evaluate("(()=>{const v=JSON.parse(JSON.stringify(V())); v.phase='serving'; v.result=null; v.setup={}; v.move={}; pushVisit(v);})()"); await saved(pg)
+    print(tag,'unwon with approval',ok,'-> db',admin("select coalesce(result,'null')||'/'||phase from visits where shop_id=1 and ended_at is null"),'| approver',admin("select actor_staff_id from events where action='visit.unwon' order by id desc limit 1"))
+    await pg.evaluate("fixEnd()"); await pg.wait_for_timeout(300)
+    admin("update visits set ended_at=now(), phase='closed' where shop_id=1 and ended_at is null")
+    await pg.reload(); await pg.wait_for_selector('#add-table',timeout=15000)
+    print(tag,'open visits left',admin("select count(*) from visits where shop_id=1 and ended_at is null"))
+    # 修正できる人の個人IDの端末は、確認なし
+    admin("delete from fix_approvals")
+    await pg.click('#logout'); await pg.wait_for_selector('#lg-id'); await pg.fill('#lg-id','kojin-m1'); await pg.fill('#lg-pw','local-test-pass-3'); await pg.click('#lg-go'); await pg.wait_for_selector('#add-table',timeout=15000)
+    print(tag,'leader own device fix',await pg.evaluate("JSON.stringify(S.fix)"),'| fixOk',await pg.evaluate("fixOk()"))
+    print(tag,'events approved',admin("select count(*) from events where action in ('fix_auth.ok','fix_auth.failed','fix_auth.not_allowed','visit.unwon','fix.approved')"),'| page errors',errs[:3])
+    await pg.click('#logout'); await ctx.close()
 async def main():
     async with async_playwright() as p:
         b=await p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox','--allow-file-access-from-files'])
         import os
         admin("insert into accounts(login_id,kind,shop_id,staff_id) values ('kojin','table',1,2) on conflict do nothing")
         admin("insert into shops(shop_id,name,area,active,is_demo,opens_at,closes_at) values (2,'試験店2','試験',true,false,'10:00','19:00') on conflict do nothing; insert into accounts(login_id,kind,shop_id,staff_id) values ('kojin-m1','manager',1,1),('kojin-m2','manager',2,1),('kojin-hq','hq',null,1),('shiken-honbu','hq',null,null) on conflict do nothing")
+        if os.environ.get('FONLY'):
+            await run_fix(b,'t',1024,768); await run_fix(b,'m',390,844); print('rpc errors',CALLS['err'][:8]); await b.close(); return
         if os.environ.get('CONLY'):
             admin("select public.app__demo_seed(9000,true)"); await run_checks(b,'t',1024,768); admin("select public.app__demo_seed(9000,true)"); await run_checks(b,'m',390,844); print('rpc errors',CALLS['err'][:5]); await b.close(); return
         if os.environ.get('HONLY'):
