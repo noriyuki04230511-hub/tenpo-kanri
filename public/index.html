@@ -310,6 +310,28 @@ const EXTRA=['景品プレゼント','アンケート'];
 const OTHER='その他（会社名を入力）'; /* 会社名の一覧はデータベースの名簿から届く */
 const cos=()=>[...(S.companies||[]),OTHER];
 const SENIOR=['65〜69歳','70〜74歳','75〜79歳','80〜84歳','85歳以上'];
+/* 工程ごとの確認事項（2026-12-14）：70歳以上のお客様 */
+const AGE70=['70〜74歳','75〜79歳','80〜84歳','85歳以上'];
+const is70=v=>!!(v&&v.h&&AGE70.includes(v.h.age));
+const CK=v=>v.chk||{};
+const needFam=v=>is70(v)&&!!(v.setup&&v.setup.s)&&!CK(v).fam;                 /* 登録担当を入れたら、ご家族への架電の確認 */
+const fcDue=v=>is70(v)&&!!(v.setup&&v.setup.e)&&v.segs.some(x=>x.w.includes('carrier')); /* 携帯の契約で登録が完了したら、フォローコールの案内 */
+const needFc=v=>fcDue(v)&&!(CK(v).fc&&(CK(v).fc.ym===false||CK(v).fc.ok));
+/* 成約時の引き継ぎ（2026-12-14） */
+const HO_G=[{k:'cb',n:'CBあり・なし（施策内容）',o:[['dev','機種値引き'],['cash','現金CB金額']]},
+ {k:'cp',n:'キャンペーン内容',o:[['intro','紹介CP'],['hikari','おうち光割CP'],['denki','電気セット割']]},
+ {k:'dc',n:'割引',o:[['net','ネット割引'],['oyako','親子割'],['denki','電気割'],['card','クレジットカード割']]}];
+const HO_R=[{k:'fee',n:'設定手数料',o:[['y','あり'],['n','なし']]},{k:'rno',n:'予約番号の取得',o:[['y','あり'],['n','なし']]},{k:'note',n:'注意事項・その他',o:[['y','あり'],['n','なし']]}];
+/* 手続きの内容（2026-12-14）：顧客登録＝SIM・端末の台数、初期設定＝データ移行の有無と5項目 */
+const NUMS=[[0,'なし'],[1,'1台'],[2,'2台'],[3,'3台'],[4,'4台'],[5,'5台'],[6,'6台以上']];
+const SETUP_IT=[['sim','SIM登録'],['dev','端末登録']];
+const MOVE_IT=[['card','クレジットカードの申し込み'],['content','コンテンツの登録・設定'],['cont','継続商材'],['sup','店頭サポート'],['cp','キャンペーン申し込み']];
+const PN={setup:'顧客登録',move:'初期設定'};
+/* 完了を押せない理由（空なら押せる） */
+function endBlock(v,k){const x=v[k], it=x.it||{};
+  if(k==='setup'){ if(needFam(v)) return '70歳以上のお客様です。「ご家族へ架電した」を押すと、顧客登録を完了できます。';
+    const miss=SETUP_IT.filter(([q])=>it[q]===undefined).map(([,n])=>n); return miss.length?`${miss.join('・')}の台数を選ぶと、顧客登録を完了できます。`:''; }
+  return it.data?'':'「データ移行」のあり・なしを選ぶと、初期設定を完了できます。';}
 const STEPS=['受付','来店区分','ヒアリング','接客','手続き','アンケート'];
 const CUST=['cust','custdone','survey','thanks'];
 const RSCREEN=['resv','resvnew'];
@@ -352,7 +374,7 @@ const onDuty=()=>S.staff.filter(s=>s.inAt&&!s.outAt);
 const seg=v=>v.segs[v.segs.length-1];
 /* 端末をまたぐ引き継ぎ：最後に保存したのが別の端末か（15分以内） */
 const otherDev=v=>!!(v&&v.rd&&DEV&&v.rd!==DEV.device&&v.ru&&now()-v.ru<15*60000);
-const VSCR=['mode','staffhear','pick','serve','after','procwho','procfix','takeover'];
+const VSCR=['mode','staffhear','pick','serve','after','procwho','procfix','takeover','hochg','ho','honote'];
 const runningProc=v=>['setup','move'].find(k=>v[k]&&v[k].s&&!v[k].e&&!v[k].none);
 const curOwner=v=>{const k=runningProc(v); return k?v[k].by:v.segs.length?seg(v).sid:v.recv;};
 const qn=(g,k)=>(g.q&&+g.q[k])||1; /* 獲得の件数。入力がなければ1 */
@@ -405,7 +427,9 @@ function alerts(){
     else a.push({lv:'crit',tid:r.tid,t:`予約時刻を${-d}分過ぎています：${hm(r.at)}　${r.purpose}`,d:`担当：${who}。来店されない場合は、予約の画面で「来店なし」にすると消えます。`});
   });
   S.tables.forEach(t=>{const v=t.v;if(!v)return;
-    [['setup','顧客登録'],['move','データ移行']].forEach(([k,n])=>{const x=v[k];
+    if(needFam(v)) a.push({lv:'warn',tid:t.id,t:`${t.name}　70歳以上のお客様：ご家族への架電が未確認`,d:`登録担当：${staffName(v.setup.by||seg(v).sid)}さん。架電したら、手続きの画面で「ご家族へ架電した」を押すと消えます。`});
+    if(needFc(v)) a.push({lv:'warn',tid:t.id,t:`${t.name}　70歳以上のお客様：フォローコールの案内のサインが未確認`,d:`Y!mobileのご契約なら、レンサ様のフォローコールの案内にサインをいただき、手続きの画面で押すと消えます（Y!mobile以外は「対象外」）。担当：${staffName(v.setup.by||seg(v).sid)}さん`});
+    [['setup','顧客登録'],['move','初期設定']].forEach(([k,n])=>{const x=v[k];
       if(x.s&&!x.e){const m=mins(x.s); if(m>=30){const nth=Math.floor((m-30)/15)+1;
         a.push({lv:m>=45?'crit':'warn',tid:t.id,t:`${t.name}　${n}に${m}分経過`,d:`${nth}回目のお知らせ（30分から15分ごと）。完了ボタンが押されると消えます。担当：${staffName(x.by||seg(v).sid)}さん`});}}});
   });
@@ -416,8 +440,8 @@ function tableState(t){
   if(v.phase==='hearing') return {k:'recv',l:'ヒアリング中'};
   if(v.phase==='ready') return {k:'recv',l:'接客開始待ち'};
   if(v.phase==='serving') return {k:'serve',l:'接客中'};
-  if(v.setup.s&&!v.setup.e) return {k:'proc',l:'顧客登録中',since:v.setup.s,cap:'顧客登録の経過'};
-  if(v.move.s&&!v.move.e) return {k:'proc',l:'データ移行中',since:v.move.s,cap:'データ移行の経過'};
+  if(v.setup.s&&!v.setup.e) return {k:'proc',l:is70(v)?'70歳以上 登録中':'顧客登録中',since:v.setup.s,cap:'顧客登録の経過'};
+  if(v.move.s&&!v.move.e) return {k:'proc',l:is70(v)?'70歳以上 初期設定中':'初期設定中',since:v.move.s,cap:'初期設定の経過'};
   return {k:'won',l:'成約・手続き'};
 }
 function suggest(h){
@@ -453,7 +477,7 @@ function stepIndex(){
   if(sc==='recv') return 0; if(sc==='type') return 1;
   if(['mode','cust','custdone','staffhear'].includes(sc)) return 2;
   if(sc==='pick') return S.afterPick?4:3; if(sc==='serve') return 3;
-  if(sc==='after'||sc==='procwho'||sc==='procfix') return 4;
+  if(['after','procwho','procfix','hochg','ho','honote'].includes(sc)) return 4;
   if(sc==='takeover'){const v=V(); return !v?0:v.phase==='hearing'?2:v.phase==='after'?4:3;} return 5;
 }
 const crumbs=()=>{const i=stepIndex();return `<div class="crumbs" aria-label="進み具合">${STEPS.map((s,n)=>(n===i?`<b>${s}</b>`:`<span>${s}</span>`)+(n<STEPS.length-1?'<span aria-hidden="true">›</span>':'')).join('')}</div>`};
@@ -510,7 +534,7 @@ home(){
   const al=alerts(), busy=S.tables.filter(t=>t.v).length;
   const band=`<div class="band"><div class="b-box"><span>店舗</span><b style="font-family:var(--ui);font-size:19px;line-height:2">${esc(S.shop.name||'')}</b></div>
     <div class="b-main"><small>本日の状況</small><strong>${VIEW()?'閲覧用（見るだけ）':'卓を選んで受付を始めます'}</strong></div>
-    <div class="b-right"><div class="b-stat"><b>${busy}</b> ／ ${S.tables.length} 卓<small>使用中</small></div>
+    <div class="b-right">${(()=>{const n=S.tables.filter(t=>t.v&&is70(t.v)&&t.v.phase==='after').length; return n?`<div class="b-stat" id="cnt-70"><b>${n}</b> 組<small>70歳以上 登録中</small></div>`:'';})()}<div class="b-stat"><b>${busy}</b> ／ ${S.tables.length} 卓<small>使用中</small></div>
     ${al.length?`<button class="b-alert" id="to-mgr" data-a="role" data-v="mgr">確認が必要<i>${al.length}</i></button>`:''}</div></div>`;
   const body=`
   <section class="sec"><div class="row between"><h2>出勤</h2><span class="sub">出勤したら「出勤」を押して本日の目標を、帰るときに「退勤」を押して本日の数字を入れます</span></div>
@@ -601,9 +625,10 @@ staffhear(){
 },
 pick(){
   const v=V(), ch=S.changing, ap=S.afterPick;
-  const title=ap?'登録の担当者':ch?'担当変更':'接客の担当';
-  const sub=ap?'登録・データ移行の担当者を選びます。成約後の提案・獲得は、この担当者の分として記録します':ch?'新しい担当者を選びます。変更後の提案・獲得は、新しい担当者の分として記録します':'接客するスタッフを選びます。出勤しているスタッフだけが表示されます';
-  const keep=ap?seg(v).sid:(!ch?v.recv:null);
+  const hoc=ap&&v.ho&&v.ho.chg;
+  const title=ap?(hoc?'引き継ぐ担当者':'登録の担当者'):ch?'担当変更':'接客の担当';
+  const sub=ap?(hoc?'引き継ぐ担当者を選びます。引き継ぎの内容は、この担当者の手続きの画面に表示します':'登録・初期設定の担当者を選びます。成約後の提案・獲得は、この担当者の分として記録します'):ch?'新しい担当者を選びます。変更後の提案・獲得は、新しい担当者の分として記録します':'接客するスタッフを選びます。出勤しているスタッフだけが表示されます';
+  const keep=ap?(hoc?null:seg(v).sid):(!ch?v.recv:null);
   let list=onDuty().filter(s=>ap||!ch||s.id!==seg(v).sid);
   list=meFirst(list); list=[...list.filter(s=>s.id===keep),...list.filter(s=>s.id!==keep)];
   return {t:title,band:ctxBand(),body:`<section class="sec"><h2>${sub}</h2>
@@ -630,28 +655,83 @@ serve(){
   return {t:'接客',band:ctxBand(),body,act};
 },
 after(){
-  const v=V(), sg=seg(v);
-  const timer=(k,n)=>{const x=v[k], m=x.s&&!x.e?mins(x.s):0, over=m>=30;
+  const v=V(), sg=seg(v), ck=CK(v);
+  /* 手続きの内容（台数・項目）。完了までに選ぶ。完了後は表示だけ */
+  const items=(k)=>{const x=v[k]; if(!x.s||x.none) return ''; const it=x.it||{}, ro=!!x.e;
+    if(k==='setup') return `<div class="sec" style="gap:10px" id="setup-items">${SETUP_IT.map(([q,n])=>`<div class="sec" style="gap:6px"><h3 style="font-size:15px;margin:0">${n}（台数）${it[q]===undefined&&!ro?'<span class="need" style="color:var(--red);font-size:13px;margin-left:6px">未選択</span>':''}</h3>
+        ${ro?`<p class="sub" id="setup-${q}-v">${it[q]===undefined?'未記入':NUMS.find(z=>z[0]===it[q])[1]}</p>`:`<div class="row" style="gap:6px">${NUMS.map(([n2,l])=>`<button class="tg a auto" id="setup-${q}-${n2}" aria-pressed="${it[q]===n2}" data-a="sit" data-k="${q}" data-v="${n2}">${CHK}${l}</button>`).join('')}</div>`}</div>`).join('')}</div>`;
+    return `<div class="sec" style="gap:10px" id="move-items"><div class="sec" style="gap:6px"><h3 style="font-size:15px;margin:0">データ移行${!it.data&&!ro?'<span class="need" style="color:var(--red);font-size:13px;margin-left:6px">未選択</span>':''}</h3>
+        ${ro?`<p class="sub" id="move-data-v">${it.data==='y'?'あり':it.data==='n'?'なし':'未記入'}</p>`:`<div class="row" style="gap:6px">${[['y','あり'],['n','なし']].map(([q,l])=>`<button class="tg a auto" id="move-data-${q}" aria-pressed="${it.data===q}" data-a="mit" data-v="${q}">${CHK}${l}</button>`).join('')}</div>`}</div>
+      <div class="sec" style="gap:6px"><h3 style="font-size:15px;margin:0">行った設定（当てはまるものすべて）</h3>
+        ${ro?`<p class="sub" id="move-list-v">${MOVE_IT.filter(([q])=>it[q]).map(([,l])=>l).join('、')||'なし'}</p>`:`<div class="row" style="gap:6px">${MOVE_IT.map(([q,l])=>`<button class="tg a auto" id="move-${q}" aria-pressed="${!!it[q]}" data-a="mtog" data-v="${q}">${CHK}${l}</button>`).join('')}</div>`}</div></div>`;};
+  const timer=(k)=>{const n=PN[k], x=v[k], m=x.s&&!x.e?mins(x.s):0, over=m>=30, blk=x.s&&!x.e?endBlock(v,k):'';
+    const fcBlk=k==='move'&&!x.s&&!x.none&&needFc(v);
     const body=x.none?`<p class="sub" style="font-size:16px">${n}はありません</p>`
       :x.e?`<div class="timer done">${ring(1,1,66)}<span><span class="big">${Math.round((x.e-x.s)/M)}</span><span class="u">分で完了（${hm(x.s)}〜${hm(x.e)}）</span></span></div>
         ${x.fx?`<p class="sub" id="${k}-fx">完了時刻を修正済み：押した時刻 ${hm(x.fx.from)} → 完了 ${hm(x.e)}（直した人：${esc(staffName(x.fx.by))}さん）</p>`:''}
         <div class="row"><button class="link" id="${k}-fix" data-a="tfix" data-v="${k}">完了時刻を直す（押し忘れたとき）</button></div>`
       :x.s?`<div class="timer ${over?'over':''}">${ring(m,30,66)}<span><span class="big">${m}</span><span class="u">分経過${over?'（30分を超えています）':''}</span></span></div>`
       :`<p class="sub" style="font-size:16px">まだ始めていません</p>`;
-    const btn=x.e||x.none?'':x.s?`<button class="btn blue" id="${k}-end" data-a="tend" data-v="${k}">${n}を完了</button><button class="btn line" id="${k}-swap" data-a="pswap" data-v="${k}">担当を交代する</button><button class="link" id="${k}-late" data-a="tfix" data-v="${k}">完了を押し忘れた（時刻を指定して完了）</button>`
-      :`<button class="btn line" id="${k}-start" data-a="tstart" data-v="${k}">${n}を始める</button>${k==='move'?`<button class="link" id="move-none" data-a="movenone">データ移行なし</button>`:''}`;
-    return `<section class="box"><h2>${n}</h2>${x.s&&x.by?`<p class="sub" id="${k}-by" style="font-size:15px">担当：${esc(staffName(x.by))}さん</p>`:''}${body}${btn?`<div class="row">${btn}</div>`:''}
+    const btn=x.e||x.none?'':x.s?`<button class="btn blue" id="${k}-end" data-a="tend" data-v="${k}" ${blk?`disabled aria-describedby="${k}-why"`:''}>${n}を完了</button><button class="btn line" id="${k}-swap" data-a="pswap" data-v="${k}">担当を交代する</button><button class="link" id="${k}-late" data-a="tfix" data-v="${k}" ${blk?'disabled':''}>完了を押し忘れた（時刻を指定して完了）</button>`
+      :`<button class="btn line" id="${k}-start" data-a="tstart" data-v="${k}" ${fcBlk?'disabled aria-describedby="move-why"':''}>${n}を始める</button>${k==='move'?`<button class="link" id="move-none" data-a="movenone" ${fcBlk?'disabled':''}>初期設定なし</button>`:''}`;
+    const why=blk?`<p class="why" id="${k}-why" style="color:var(--red);font-size:14px;margin:0">${blk}</p>`:fcBlk?`<p class="why" id="move-why" style="color:var(--red);font-size:14px;margin:0">先に、上の「フォローコールの案内」を確認してください。確認すると初期設定に進めます。</p>`:'';
+    return `<section class="box"><h2>${n}</h2>${x.s&&x.by?`<p class="sub" id="${k}-by" style="font-size:15px">担当：${esc(staffName(x.by))}さん</p>`:''}${body}${items(k)}${why}${btn?`<div class="row">${btn}</div>`:''}
       <p class="sub">30分を過ぎると店長の画面に知らせ、その後は15分ごとに知らせます。</p></section>`};
-  const body=`<div class="grid g2" style="gap:24px">${timer('setup','顧客登録')}${timer('move','データ移行')}</div>
+  /* 70歳以上のお客様の確認 */
+  const fam=is70(v)&&v.setup.s?(ck.fam?`<p class="okmsg" id="fam-ok">ご家族への架電：確認済み（${esc(staffName(ck.fam.by))}さん）</p>`
+    :`<section class="alert" id="fam-box" role="alert" style="align-items:flex-start"><span class="ic" aria-hidden="true">!</span><div style="display:grid;gap:10px"><b>70歳以上のお客様です。ご家族へ架電してください</b>
+      <span>ご家族へお電話し、ご契約の内容をお伝えしてください。架電したら下のボタンを押します。押すまで、顧客登録は完了できません。店長の画面にも表示されています。</span>
+      <div><button class="btn" id="fam-done" data-a="famdone">ご家族へ架電した</button></div></div></section>`):'';
+  const fc=fcDue(v)?(ck.fc&&ck.fc.ym===false?`<p class="okmsg" id="fc-ok">フォローコールの案内：Y!mobile以外のため対象外　<button class="link" id="fc-redo" data-a="fcredo">選び直す</button></p>`
+    :ck.fc&&ck.fc.ok?`<p class="okmsg" id="fc-ok">フォローコールの案内：サインを確認済み（${esc(staffName(ck.fc.by))}さん）</p>`
+    :`<section class="alert w" id="fc-box" role="alert" style="align-items:flex-start"><span class="ic" aria-hidden="true">!</span><div style="display:grid;gap:10px"><b>フォローコールの案内（70歳以上のお客様）</b>
+      ${ck.fc&&ck.fc.ym?`<span>レンサ様のフォローコールの案内を説明し、お客様のサインをいただいてください。いただいたら下のボタンを押します。初期設定の担当に代わる前に確認します。</span>
+        <div class="row" style="gap:8px"><button class="btn" id="fc-sign" data-a="fcok">サインをいただいた</button><button class="link" id="fc-redo" data-a="fcredo">選び直す</button></div>`
+      :`<span>Y!mobileのご契約ですか？</span><div class="row" style="gap:8px"><button class="btn" id="fc-ym" data-a="fcym" data-v="y">Y!mobileの契約（サインを確認する）</button><button class="btn line" id="fc-notym" data-a="fcym" data-v="n">Y!mobile以外（対象外）</button></div>`}</div></section>`):'';
+  /* 引き継ぎの内容 */
+  const ho=v.ho&&v.ho.chg?(()=>{const h=v.ho, l=(g)=>{const G=HO_G.find(z=>z.k===g); return (h[g]||[]).map(q=>(G.o.find(z=>z[0]===q)||[0,q])[1]).join('、')||'なし';};
+    return `<section class="box" id="ho-box"><h2>引き継ぎの内容${h.by?`（${esc(staffName(h.by))}さんから）`:''}</h2>
+      <dl class="memo">${HO_G.map(G=>`<dt>${G.n}</dt><dd id="ho-v-${G.k}">${esc(l(G.k))}</dd>`).join('')}
+        <dt>設定手数料</dt><dd id="ho-v-fee">${h.fee==='y'?'あり':h.fee==='n'?'なし':'未記入'}</dd><dt>予約番号の取得</dt><dd id="ho-v-rno">${h.rno==='y'?'あり':h.rno==='n'?'なし':'未記入'}</dd>
+        <dt>注意事項・その他</dt><dd id="ho-v-note">${h.note==='y'?esc(h.txt||'あり'):'なし'}</dd></dl></section>`;})():'';
+  const body=`${fam}${fc}${ho}<div class="grid g2" style="gap:24px">${timer('setup')}${timer('move')}</div>
   <section class="box"><h2>手続き中に提案した商材・獲得した商材</h2>
     <p class="sub">${esc(staffName(sg.sid))}さんの分として記録します。携帯の契約は、成約済みのためここには出しません。これまでの獲得：${v.segs.slice(0,-1).flatMap(x=>x.w).map(prod).join('、')||'チェックなし'}</p>
     ${checklist(v,sg,true)}</section>
-  <p class="sub">顧客登録とデータ移行の両方が終わると、自動でお客様アンケートに切り替わります。提案・獲得のチェックを先に済ませてください。アンケートが終わるまで、卓は空きになりません。</p>`;
+  <p class="sub">顧客登録と初期設定の両方が終わると、自動でお客様アンケートに切り替わります。提案・獲得のチェックを先に済ませてください。アンケートが終わるまで、卓は空きになりません。</p>`;
   const act=`<div class="action"><div class="sum"><span>提案<b>${sg.p.length}</b></span><span>獲得<b>${sg.w.length}</b>${wq(sg)>sg.w.length?`<small>（${wq(sg)}件）</small>`:''}</span></div><button class="btn onblue" id="after-change" data-a="change">担当変更</button></div>`;
   return {t:'成約後の手続き',band:ctxBand(),body,act};
 },
+/* 成約したとき：担当者が変わるか */
+hochg(){
+  const v=V();
+  return {t:'担当者の確認',band:ctxBand(),body:`<section class="box" style="max-width:640px"><h2>登録・初期設定で、担当者が変わりますか？</h2>
+    <p class="sub">変わる場合は、お客様への説明や契約の内容が伝わるように、引き継ぎの確認をします（クローザーから登録スタッフへ、イベントや委託の方からの引き継ぎなど）。</p>
+    <div class="grid" style="gap:12px"><button class="btn" id="ho-yes" data-a="hoyes">変わる（引き継ぎの確認へ）${CHEV}</button>
+    <button class="btn line" id="ho-no" data-a="hono">変わらない（${esc(staffName(seg(v).sid))}さんのまま登録へ）</button></div></section>`};
+},
+/* 引き継ぎの確認 */
+ho(){
+  const d=S.hd||{}, miss=HO_R.filter(r=>!d[r.k]).map(r=>r.n);
+  const grp=G=>`<div class="sec" style="gap:8px"><h3 style="font-size:16px;margin:0">${G.n}</h3><div class="row" style="gap:8px">${G.o.map(([q,l])=>`<button class="tg a auto" id="ho-${G.k}-${q}" aria-pressed="${(d[G.k]||[]).includes(q)}" data-a="hot" data-k="${G.k}" data-v="${q}">${CHK}${l}</button>`).join('')}</div></div>`;
+  const rad=R=>`<div class="sec" style="gap:8px"><h3 style="font-size:16px;margin:0">${R.n}${d[R.k]?'':'<span class="need" style="color:var(--red);font-size:13px;margin-left:6px">未選択</span>'}</h3><div class="row" style="gap:8px">${R.o.map(([q,l])=>`<button class="tg a auto" id="ho-${R.k}-${q}" aria-pressed="${d[R.k]===q}" data-a="hor" data-k="${R.k}" data-v="${q}">${CHK}${l}</button>`).join('')}</div></div>`;
+  return {t:'引き継ぎの確認',band:ctxBand(),body:`<section class="box" style="max-width:760px;gap:18px"><h2>引き継ぐ内容に、レ点を付けてください</h2>
+    <p class="sub">当てはまるものを押します。下の3つ（設定手数料・予約番号の取得・注意事項）は、あり・なしのどちらかを必ず選びます。</p>
+    ${HO_G.map(grp).join('')}${HO_R.map(rad).join('')}</section>`,
+   act:`<div class="action"><div class="sum" id="ho-left">${miss.length?`あと ${miss.join('・')} を選ぶと進めます`:'選び終わりました'}</div>
+    <button class="btn" id="ho-next" data-a="honext" ${miss.length?'disabled':''}>${d.note==='y'?'注意事項を書く':'引き継ぐ担当者を選ぶ'}${CHEV}</button></div>`};
+},
+/* 注意事項・その他の記入 */
+honote(){
+  const d=S.hd||{};
+  return {t:'注意事項・その他',band:ctxBand(),body:`<section class="box" style="max-width:760px"><h2>引き継ぐ注意事項・その他を書いてください</h2>
+    <p class="err" id="ho-warn" style="color:var(--red)">お客様のお名前・電話番号・住所などの個人情報は書かないでください。</p>
+    <label for="ho-txt">注意事項・その他（400文字まで）<textarea id="ho-txt" data-g="ho" data-f="txt" maxlength="400" rows="5" style="width:100%;font:inherit;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:4px">${esc(d.txt||'')}</textarea></label>
+    ${d.err?`<p class="err" id="ho-err" role="alert">${esc(d.err)}</p>`:''}</section>`,
+   act:`<div class="action"><div class="sum">次の担当者の手続きの画面に表示します</div><button class="btn" id="ho-save" data-a="hosave">引き継ぐ担当者を選ぶ${CHEV}</button></div>`};
+},
 procwho(){
-  const v=V(), k=S.procK==='move'?'move':'setup', n=k==='move'?'データ移行':'顧客登録', cur=seg(v).sid;
+  const v=V(), k=S.procK==='move'?'move':'setup', n=PN[k], cur=seg(v).sid;
   if(S.swap&&v[k].s&&!v[k].e){const by=v[k].by; const ls=meFirst(onDuty());
     return {t:n+'の担当の交代',band:ctxBand(),body:`<section class="sec"><h2>${n}の担当を交代します。新しい担当を選んでください</h2>
     <p class="sub" id="pw-note">いまの担当：${esc(staffName(by))}さん（${hm(v[k].s)}に開始・${mins(v[k].s)}分経過）。時間の計測はそのまま続きます。交代した人と時刻は操作の記録に残ります。</p>
@@ -667,7 +747,7 @@ takeover(){
   const t=T(), v=V(); if(!v) return views.home();
   const k=runningProc(v), own=curOwner(v), st=tableState(t), ago=v.ru?Math.max(0,Math.round((now()-v.ru)/60000)):null;
   const canChg=!!k||['serving','after'].includes(v.phase);
-  const chgLabel=k?`${k==='move'?'データ移行':'顧客登録'}の担当を代わって続ける`:'接客の担当を代わって続ける';
+  const chgLabel=k?`${PN[k]}の担当を代わって続ける`:'接客の担当を代わって続ける';
   return {t:'引き継ぎ',band:ctxBand(),body:`<section class="box" style="max-width:720px"><h2>この卓は、別の端末で操作していました</h2>
     <dl class="memo" id="tk-info"><dt>いまの段階</dt><dd>${esc(st.l)}</dd><dt>いまの担当</dt><dd>${own?esc(staffName(own))+'さん':'未定'}</dd><dt>最後の操作</dt><dd>${v.ru?`${hm(v.ru)}（${ago}分前）`:'不明'}</dd></dl>
     <p class="sub">この端末で続けると、これからはこの端末の操作が記録になります。前の端末の画面は、数秒でいまの段階に自動で切り替わります。両方の端末で同時に操作した場合は、先に保存した方を残し、後の操作は「反映していません」と表示します。</p>
@@ -678,7 +758,7 @@ takeover(){
 },
 procfix(){
   const v=V(), f=S.pf, k=f&&f.k==='move'?'move':'setup', x=v&&v[k]; if(!f||!x||!x.s) return views.after();
-  const n=k==='move'?'データ移行':'顧客登録', done=!!x.e, m=mins(x.s);
+  const n=PN[k], done=!!x.e, m=mins(x.s);
   return {t:n+'の完了時刻',band:ctxBand(),body:`<section class="box" style="max-width:640px"><h2>${done?`${n}の完了時刻を直します`:`${n}を、時刻を指定して完了にします`}</h2>
     ${f.late?`<p class="sub" id="pf-late" style="color:var(--red);font-weight:600">開始から${m}分たっています。完了を押し忘れていた場合は、実際に終わった時刻を入れてください。</p>`:''}
     <p class="sub" id="pf-note">開始 ${hm(x.s)}${x.by?`（担当：${esc(staffName(x.by))}さん）`:''}${done?`　いまの完了時刻 ${hm(x.e)}`:''}。実際に${n}が終わった時刻を入れます。直す前の時刻・直した時刻・直した人は履歴に残り、店舗責任者の管理画面にも表示されます。</p>
@@ -737,6 +817,9 @@ function viewMgr(){
   <section class="sec"><h2>確認が必要なこと　${al.length}件</h2>
     ${al.length?al.map(a=>`<div class="alert ${a.lv==='warn'?'w':''}"><span class="ic" aria-hidden="true">!</span><div><b>${esc(a.t)}</b><span>${esc(a.d)}</span></div></div>`).join(''):'<p class="sub" style="font-size:15px">いま確認が必要なことはありません。</p>'}
     <p class="sub">対応が済むまで、ここに表示し続けます。</p></section>
+  ${(()=>{const l=S.tables.filter(t=>t.v&&is70(t.v)); if(!l.length) return '';
+    return `<section class="sec" id="mgr-70"><h2>70歳以上のお客様の確認（いまの卓）</h2><div class="scroll"><table><thead><tr><th>卓</th><th>段階</th><th>ご家族への架電</th><th>フォローコールの案内</th></tr></thead><tbody>${l.map(t=>{const v=t.v, c=CK(v);
+      return `<tr><td>${esc(t.name)}</td><td>${esc(tableState(t).l)}</td><td>${!v.setup.s?'登録前':c.fam?`確認済み（${esc(staffName(c.fam.by))}さん）`:'<b style="color:var(--red)">未確認</b>'}</td><td>${!fcDue(v)?(v.setup.e?'対象外（携帯の契約なし）':'登録の完了後'):c.fc&&c.fc.ym===false?'対象外（Y!mobile以外）':c.fc&&c.fc.ok?`サイン確認済み（${esc(staffName(c.fc.by))}さん）`:'<b style="color:var(--red)">未確認</b>'}</td></tr>`;}).join('')}</tbody></table></div></section>`;})()}
   <section class="sec"><h2>いまの卓</h2><div class="grid g3">${S.tables.map(t=>tile(t,true)).join('')}</div></section>
   <section class="sec"><h2>予約</h2>
     <div class="row">${[['これから',['booked','seated']],['来店',['arrived','done']],['来店なし',['noshow']],['取消',['cancel']]].map(([n,k])=>`<span class="pill">${n}<b>${S.resv.filter(r=>k.includes(r.st)).length}</b>件</span>`).join('')}</div>
@@ -790,9 +873,12 @@ function render(){
 /* 接客の段階に合った画面を開く（卓をタップしたとき・別の端末で進んだとき） */
 function openVisit(){const v=V(); if(!v){S.screen='home'; return;} S.changing=false; S.afterPick=false; S.swap=false;
   if(v.phase==='hearing'){S.draft={};S.step=0;S.screen=typeOf(v.type).inbound?'mode':'staffhear';return;}
-  if(v.phase==='after'&&seg(v).stage!=='after'){S.changing=true;S.afterPick=true;S.screen='pick';return;}
+  if(v.phase==='after'&&seg(v).stage!=='after'){ if(!v.ho){S.screen='hochg';return;} S.changing=true;S.afterPick=true;S.screen='pick';return;}
   S.screen={ready:'pick',serving:'serve',after:'after'}[v.phase]||'type';
   if(v.phase==='after'&&!v.setup.s){S.procK='setup'; S.screen='procwho';}}
+function hoCommit(){const v=V(), d=S.hd; if(!v||!d) return;
+  v.ho={chg:true,cb:d.cb||[],cp:d.cp||[],dc:d.dc||[],fee:d.fee,rno:d.rno,note:d.note,...(d.note==='y'?{txt:d.txt}:{}),by:seg(v).sid};
+  S.hd=null; S.changing=true; S.afterPick=true; S.screen='pick';}
 function closeVisit(result){const t=T(),v=t.v; v.result=result==='lost'?'lost':(v.result||result); S.closed.push(v); t.v=null;
   if(v.rid){const r=RV(v.rid); if(r){r.st='done'; r.tid=null;}} if(t.auto) S.tables=S.tables.filter(x=>x!==t);
   pushVisit(v,true); S.screen='home'; S.changing=false; S.afterPick=false; S.hist=[];}
@@ -812,7 +898,7 @@ async function loadProgress(id){
 function saveHearing(){const v=V(); v.h={...S.draft,extra:S.draft.extra||[]}; v.phase='ready';
   S.feed.unshift({at:now(),text:`${T().name}　${v.h.age||'年代未記入'}　ご用件：${v.h.purpose||'未記入'}`});}
 const toggle=(c,val)=>{c=c||[]; return c.includes(val)?c.filter(x=>x!==val):[...c,val];};
-const SNAP=['table','recv','type','hear','shdone','pick','change','won','go','rnew','procwho','tfix'];
+const SNAP=['table','recv','type','hear','shdone','pick','change','won','go','rnew','procwho','tfix','hoyes','hono','honext','hosave'];
 const A={
  role(d){S.role=d.v;},
  tab(d){ if(d.v==='mgr'){S.role='mgr';return;} S.role='staff';
@@ -903,11 +989,24 @@ const A={
  qty(d){const s=seg(V()); if(!s.w.includes(d.v)) return; const n=Math.max(1,Math.min(20,qn(s,d.v)+(+d.d))); s.q=s.q||{}; if(n>1) s.q[d.v]=n; else delete s.q[d.v];},
  act(d){const s=seg(V()); s.a=toggle(s.a,d.v);},
  change(){S.changing=true; S.afterPick=false; S.screen='pick';},
- won(){const v=V(); if(!anyWon(v)) return; v.phase='after'; v.result='won'; S.changing=true; S.afterPick=true; S.screen='pick';},
+ won(){const v=V(); if(!anyWon(v)) return; v.phase='after'; v.result='won'; S.hd=null; S.changing=false; S.afterPick=false; S.screen='hochg';},
+ hoyes(){const v=V(); if(!v) return; const h=v.ho&&v.ho.chg?JSON.parse(JSON.stringify(v.ho)):{}; S.hd={cb:h.cb||[],cp:h.cp||[],dc:h.dc||[],fee:h.fee,rno:h.rno,note:h.note,txt:h.txt||''}; S.screen='ho';},
+ hono(){const v=V(); if(!v) return; v.ho={chg:false}; S.changing=true; S.afterPick=true; A.pick({id:seg(v).sid});},
+ hot(d){if(!S.hd) return; S.hd[d.k]=toggle(S.hd[d.k]||[],d.v);},
+ hor(d){if(!S.hd) return; S.hd[d.k]=d.v;},
+ honext(){const d=S.hd; if(!d||HO_R.some(r=>!d[r.k])) return; if(d.note==='y'){d.err=''; S.screen='honote'; return;} hoCommit();},
+ hosave(){const d=S.hd; if(!d) return; const t=String(d.txt||'').trim(); if(!t){d.err='注意事項を書いてください。無い場合は「1つ前に戻る」で「なし」を選びます。'; return;} d.txt=t.slice(0,400); hoCommit();},
+ famdone(){const v=V(); if(!v||!is70(v)||!v.setup.s) return; v.chk={...CK(v),fam:{by:v.setup.by||seg(v).sid}};},
+ fcym(d){const v=V(); if(!v||!fcDue(v)) return; v.chk={...CK(v),fc:{ym:d.v==='y',by:v.setup.by||seg(v).sid}};},
+ fcok(){const v=V(); if(!v||!CK(v).fc||!CK(v).fc.ym) return; v.chk={...CK(v),fc:{...CK(v).fc,ok:true}};},
+ fcredo(){const v=V(); if(!v) return; const c={...CK(v)}; delete c.fc; v.chk=c;},
+ sit(d){const v=V(), x=v&&v.setup; if(!x||!x.s||x.e) return; x.it={...(x.it||{}),[d.k]:+d.v};},
+ mit(d){const v=V(), x=v&&v.move; if(!x||!x.s||x.e) return; x.it={...(x.it||{}),data:d.v};},
+ mtog(d){const v=V(), x=v&&v.move; if(!x||!x.s||x.e) return; const it={...(x.it||{})}; if(it[d.v]) delete it[d.v]; else it[d.v]=true; x.it=it;},
  end(){if(anyWon(V())) return; closeVisit('lost');},
- tstart(d){const v=V(); if(v[d.v].s) return; S.procK=d.v; S.screen='procwho';},
- tend(d){const x=V()[d.v]; if(!x.s||x.e) return; if(mins(x.s)>=30){snap(); S.pf={k:d.v,t:'',by:null,err:'',late:true}; S.screen='procfix'; return;} x.e=now(); autoSurvey();},
- tfix(d){const v=V(), x=v&&v[d.v]; if(!x||!x.s||x.none) return; S.pf={k:d.v,t:x.e?hm(x.e):'',by:null,err:'',late:false}; S.screen='procfix';},
+ tstart(d){const v=V(); if(v[d.v].s) return; if(d.v==='move'&&needFc(v)) return; S.procK=d.v; S.screen='procwho';},
+ tend(d){const x=V()[d.v]; if(!x.s||x.e||endBlock(V(),d.v)) return; if(mins(x.s)>=30){snap(); S.pf={k:d.v,t:'',by:null,err:'',late:true}; S.screen='procfix'; return;} x.e=now(); autoSurvey();},
+ tfix(d){const v=V(), x=v&&v[d.v]; if(!x||!x.s||x.none||(!x.e&&endBlock(v,d.v))) return; S.pf={k:d.v,t:x.e?hm(x.e):'',by:null,err:'',late:false}; S.screen='procfix';},
  pfby(d){if(S.pf){S.pf.by=d.id; S.pf.err='';}},
  pfcancel(){S.pf=null; S.hist.pop(); S.screen='after';},
  pfnow(){const f=S.pf, v=V(); if(!f||!v) return; const x=v[f.k]; S.pf=null; S.hist.pop(); S.screen='after'; if(x.s&&!x.e){x.e=now(); pushVisit(v); autoSurvey();}},
@@ -921,7 +1020,7 @@ const A={
    if(x.e&&hm(t)===hm(x.e)){f.err='いまの完了時刻と同じです。直す必要がなければ「やめる」を押してください。';return;}
    const from=x.fx?x.fx.from:(x.e||now());
    x.fx={from,at:now(),by:f.by}; x.e=t; S.pf=null; S.hist.pop(); S.screen='after'; pushVisit(v); autoSurvey();},
- movenone(){V().move.none=true; autoSurvey();},
+ movenone(){const v=V(); if(needFc(v)) return; v.move.none=true; autoSurvey();},
  sv(d){S.draft[d.k]=d.n?+d.n:d.v;},
  svdone(d){ const ok=d.v==='send', f=S.draft; if(ok) S.surveys++; V().survey=true;
    rpcQ('app_survey',{p_visit:V().id,p_answered:ok,p_service:ok?f.a:null,p_clarity:ok?f.b:null,p_return:ok?({'はい':'yes','どちらでもない':'neutral','いいえ':'no'})[f.c]:null});
@@ -949,16 +1048,17 @@ document.addEventListener('click',e=>{const el=e.target.closest('[data-a]'); if(
   render(); if(S.screen+S.role!==before) window.scrollTo(0,0);});
 function field(e){const d=e.target.dataset; if(d&&d.f&&d.g==='gs'){if(!S.gs) return; const x=e.target.value.replace(/\D/g,'').slice(0,3); if(x!==e.target.value) e.target.value=x; S.gs.v[d.f]=x; return;}
   if(d&&d.f&&d.g==='pf'){if(S.pf){S.pf[d.f]=e.target.value; S.pf.err='';} return;}
+  if(d&&d.f&&d.g==='ho'){if(S.hd){S.hd[d.f]=e.target.value.slice(0,400); S.hd.err='';} return;}
   if(d&&d.f&&d.g==='de'){if(!S.de) return; const x=e.target.value.replace(/\D/g,'').slice(0,4); if(x!==e.target.value) e.target.value=x; S.de.v[d.f]=x; return;}
   if(d&&d.f){(d.g==='rf'?S.rf:S.help)[d.f]=e.target.value; if(d.f==='co'&&e.type==='change'){S.help.err=''; render(); const x=document.getElementById('help-co-other'); if(x) x.focus();}}}
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&MD&&!MD.busy){MD=null; MV++; render();}});
 document.addEventListener('input',field); document.addEventListener('change',field);
-setInterval(()=>{if(!DEV) return; const a=document.activeElement; if(a&&(a.tagName==='INPUT'||a.tagName==='SELECT')) return; if(RSCREEN.includes(S.screen)&&S.screen==='resvnew'&&S.role==='staff') return; render();},20000);
+setInterval(()=>{if(!DEV) return; const a=document.activeElement; if(a&&(a.tagName==='INPUT'||a.tagName==='SELECT'||a.tagName==='TEXTAREA')) return; if(RSCREEN.includes(S.screen)&&S.screen==='resvnew'&&S.role==='staff') return; render();},20000);
 
 /* ---------- データベースとのやり取り ---------- */
 /* 下の鍵は「公開用の鍵」で、画面に置く前提のもの。これだけでは表を読めず、登録済みの端末として入口の関数を呼べるだけ */
 const CFG={url:'https://egpibhkwemssnanalfoh.supabase.co/rest/v1',key:'sb_publishable_1WSi5i6QZa7AJz-KnNG_1A_-7WVhZfd'};
-const VSYNC=['tkgo','type','hear','qnext','shdone','pick','prop','win','qty','act','won','procwho','tend','movenone'];
+const VSYNC=['hono','honext','hosave','famdone','fcym','fcok','fcredo','sit','mit','mtog','tkgo','type','hear','qnext','shdone','pick','prop','win','qty','act','won','procwho','tend','movenone'];
 let DEV=null, Q=[], busy=false, lastErr=false;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const uuid=()=>(crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=crypto.getRandomValues(new Uint8Array(1))[0]&15;return (c==='x'?r:(r&3|8)).toString(16)}));
@@ -1000,7 +1100,7 @@ function applyFloor(f,conf){
   }
   if(conf){MD={k:'',id:'',n:'',title:'別の端末で先に保存されていました',err:'この端末での最後の操作は反映していません。画面を最新の状態に切り替えました。続ける場合は、もう一度操作してください。'}; MV++;}
   if(S.role==='staff'&&!['home','resv','resvnew','help','dayend','daystart'].includes(S.screen)){const t=T(); if(!t||(!t.v&&!['recv','type'].includes(S.screen))){S.screen='home'; S.hist=[];}}
-  const a=document.activeElement; if(a&&(a.tagName==='INPUT'||a.tagName==='SELECT')) return;
+  const a=document.activeElement; if(a&&(a.tagName==='INPUT'||a.tagName==='SELECT'||a.tagName==='TEXTAREA')) return;
   render();
 }
 async function poll(){

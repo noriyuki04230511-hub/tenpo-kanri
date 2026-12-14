@@ -107,13 +107,14 @@ async def run(b,tag,w,h):
     await pg.click('#w-carrier'); print(tag,'with win: won disabled',await pg.is_disabled('#serve-won'),'| won-why',await pg.locator('#won-why').count()); await pg.click('#qp-carrier'); await saved(pg)
     sv=await pg.evaluate("(async()=>{const id=seg(V()).sid; const r=await call('app_clock_out',{p_device:DEV.device,p_secret:DEV.secret,p_actor:id}); A.clockout({id}); render(); return (r.error||'accepted')+' | '+document.getElementById('dlg-t').textContent+' | '+document.getElementById('dlg-err').textContent})()")
     print(tag,'clock-out while serving:',sv); await pg.click('#dlg-no'); await gone(pg)
-    await pg.click('#serve-won'); await pg.locator('[data-a="pick"]').nth(1).click()
+    await pg.click('#serve-won'); print(tag,'won -> screen',await pg.text_content('#tb-t')); await pg.click('#ho-yes'); await pg.click('#ho-fee-n'); await pg.click('#ho-rno-n'); await pg.click('#ho-note-n'); await pg.click('#ho-next'); await pg.locator('[data-a="pick"]').nth(1).click()
     PR="select coalesce(string_agg(p.kind||':'||(p.started_at is not null)||':'||coalesce('s'||p.staff_id,'h'||p.helper_id,'none'),' ' order by p.kind),'no rows') from visit_procedures p join visits v on v.id=p.visit_id where v.ended_at is null"
     print(tag,'after pick -> screen',await pg.text_content('#tb-t'),'|',await pg.text_content('.sec h2'),'| setup-start button',await pg.locator('#setup-start').count(),'| staff choices',await pg.locator('[data-a="procwho"]').count(),'| skip link',await pg.locator('#pw-back').count()); await saved(pg); await shot('procwho'); await ov(pg,tag,'procwho')
     print(tag,'before choosing: db procedures',admin(PR)); tid=await pg.evaluate("S.tid"); await pg.click('#go-home'); await pg.click(f'[data-a="table"][data-id="{tid}"]'); print(tag,'reopen table -> screen',await pg.text_content('#tb-t'))
     who=await pg.locator('[data-a="procwho"]').nth(1).get_attribute('data-id'); await pg.locator('[data-a="procwho"]').nth(1).click(); await saved(pg); print(tag,'chosen',who,'-> screen',await pg.text_content('#tb-t'),'| shown',await pg.text_content('#setup-by'),'| db',admin(PR))
     await pg.click('#move-start'); print(tag,'move start -> screen',await pg.text_content('#tb-t'),'|',await pg.text_content('.sec h2'),'| skip link',await pg.locator('#pw-back').count()); await pg.click('#pw-back'); print(tag,'not yet -> screen',await pg.text_content('#tb-t'),'| db',admin(PR))
     await pg.click('#move-start'); await pg.locator('[data-a="procwho"]').first.click(); await saved(pg); print(tag,'move chosen: shown',await pg.text_content('#move-by'),'| db',admin(PR))
+    print(tag,'70+ fam alert shown',await pg.locator('#fam-box').count()); await pg.click('#fam-done'); await pg.click('#setup-sim-1'); await pg.click('#setup-dev-0'); await pg.click('#move-data-y'); await saved(pg)
     await pg.wait_for_timeout(5600); await shot('after')
     print(tag,'carrier hidden',await pg.query_selector('#p-carrier') is None, 'title',await pg.text_content('#tb-t'))
     # 完了の押し忘れ：完了時刻の修正（開始を50分前にずらして確かめる）
@@ -350,8 +351,8 @@ async def run_backbug(b,tag,w,h):
     if await pg.locator('[id^="in-"]').count():
         await pg.locator('[id^="in-"]').first.click(); await pg.fill('#gs-go','1'); await pg.fill('#gs-gm','1'); await pg.click('#gs-save'); await saved(pg)
     await tiles(pg).nth(0).click(); await pg.locator('[data-a="recv"]').first.click(); await pg.click('#type-out'); await hear(pg,'50代'); await pg.click('#sh-done'); await pg.locator('[data-a="pick"]').first.click()
-    await pg.click('#p-net'); await pg.click('#w-carrier'); await pg.click('#serve-won'); await pg.locator('[data-a="pick"]').first.click(); await pg.locator('[data-a="procwho"]').first.click(); await saved(pg)
-    await pg.click('[data-a="tend"][data-v="setup"]'); await saved(pg); print(tag,'won + setup done: db',admin(VS))
+    await pg.click('#p-net'); await pg.click('#w-carrier'); await pg.click('#serve-won'); await pg.click('#ho-no'); await pg.locator('[data-a="procwho"]').first.click(); await saved(pg)
+    await pg.click('#setup-sim-1'); await pg.click('#setup-dev-1'); await pg.click('[data-a="tend"][data-v="setup"]'); await saved(pg); print(tag,'won + setup done: db',admin(VS))
     n=0
     while await pg.locator('#go-back').count() and n<8:
         await pg.click('#go-back'); n+=1
@@ -382,7 +383,7 @@ async def run_handover(b,w,h):
     await clockin(pa,2)
     tid=await pa.evaluate("S.tables.find(t=>!t.v&&!t.auto).id")
     await pa.click(f'#table-{tid}'); await pa.locator('[data-a="recv"]').first.click(); await pa.click('#type-out'); await hear(pa,'40代'); await pa.click('#sh-done'); await pa.locator('[data-a="pick"]').first.click()
-    await pa.click('#w-carrier'); await pa.click('#serve-won'); await pa.locator('[data-a="pick"]').first.click(); await pa.locator('[data-a="procwho"]').first.click(); await saved(pa)
+    await pa.click('#w-carrier'); await pa.click('#serve-won'); await pa.click('#ho-no'); await pa.locator('[data-a="procwho"]').first.click(); await saved(pa)
     VS=f"select v.rev||'/'||v.phase||'/setup_by=s'||coalesce(p.staff_id::text,'-')||'/handover_ev='||(select count(*) from events e where e.action='procedure.handover' and e.target_id=v.id::text||':setup')||'/conflict_ev='||(select count(*) from events e where e.action='visit.conflict' and e.target_id=v.id::text) from visits v left join visit_procedures p on p.visit_id=v.id and p.kind='setup' where v.table_id='{tid}' and v.ended_at is null"
     print('A: setup running on A -> screen',await pa.text_content('#tb-t'),'| by',await pa.text_content('#setup-by'),'| db',admin(VS))
     await pb.wait_for_timeout(5600); await pb.evaluate("poll()"); await pb.wait_for_timeout(500)
@@ -400,7 +401,7 @@ async def run_handover(b,w,h):
     await pa.evaluate("(()=>{const v=V(); v.rev=0; v.setup.by='"+first+"'; pushVisit(v)})()"); await pa.wait_for_selector('#dlg-err',timeout=10000)
     print('A: stale save ->',await pa.text_content('#dlg-t'),'|',(await pa.text_content('#dlg-err'))[:30],'| db',admin(VS),'| screen by',await pa.text_content('#setup-by')); await pa.click('#dlg-no'); await gone(pa)
     # B で手続きを終えて卓を空ける → A は卓の一覧へ
-    await pb.click('#setup-end'); await pb.click('#move-none'); await saved(pb); print('B: procedures done -> screen',await pb.text_content('#tb-t'))
+    await pb.click('#setup-sim-1'); await pb.click('#setup-dev-1'); await saved(pb); await pb.click('#setup-end'); await pb.click('#move-none'); await saved(pb); print('B: procedures done -> screen',await pb.text_content('#tb-t'))
     await pb.click('#sv-skip'); await pb.click('#thanks-back'); await saved(pb)
     await pa.wait_for_timeout(5600); await pa.evaluate("poll()"); await pa.wait_for_timeout(600)
     print('B: closed -> screen',await pb.text_content('#tb-t'),'| A ->',await pa.text_content('#tb-t'),'| A note',(await pa.text_content('#sync-note')) if await pa.locator('#sync-note').count() else 'none','| open',admin(f"select count(*) from visits where table_id='{tid}' and ended_at is null"))
@@ -451,12 +452,67 @@ async def run_hq(b,tag,w,h):
     await pg.click('#work-2'); await pg.wait_for_function("(document.getElementById('who')||{}).textContent.includes('試験店2')",timeout=15000); print(tag,'viewer switched -> who',(await pg.text_content('#who'))[:20])
     await pg.click('[data-a="logout"]'); await pg.wait_for_selector('#lg-id')
     print(tag,'hq errors',errs,'| rpc errors',[e for e in CALLS['err'] if 'work_shop' in e[0]][-3:]); await ctx.close()
+async def run_checks(b,tag,w,h):
+    # 2026-12-14 工程ごとの確認事項（70歳以上）・成約時の引き継ぎ・手続きの内容
+    pg,errs=await newpage(b,w,h)
+    async def shot(n): await pg.screenshot(path=f'/home/claude/c_{tag}_{n}.png',full_page=True)
+    for i in range(2):
+        if not await pg.locator('[id^="in-"]').count(): break
+        await pg.locator('[id^="in-"]').first.click(); await pg.fill('#gs-go','1'); await pg.fill('#gs-gm','1'); await pg.click('#gs-save'); await saved(pg)
+    tid=await pg.evaluate("S.tables.find(t=>!t.v&&!t.auto).id")
+    VS=f"select v.phase||'/'||coalesce(v.result,'-')||' | chk='||coalesce(v.checks::text,'null')||' | ho='||coalesce(v.handover::text,'null')||' | items='||coalesce((select string_agg(p.kind||':'||coalesce(p.items::text,'null'),' ' order by p.kind) from visit_procedures p where p.visit_id=v.id),'none') from visits v where v.table_id='{tid}' order by v.started_at desc limit 1"
+    await pg.click(f'#table-{tid}'); await pg.locator('[data-a="recv"]').first.click(); await pg.click('#type-in'); await pg.click('#mode-staff'); await hear(pg,'75〜79歳'); await pg.click('#sh-done'); await pg.locator('[data-a="pick"]').first.click()
+    first=await pg.evaluate("seg(V()).sid")
+    await pg.click('#w-carrier'); await pg.click('#serve-won'); await saved(pg)
+    print(tag,'won -> screen',await pg.text_content('#tb-t'),'|',await pg.text_content('.box h2'),'| buttons',await pg.locator('#ho-yes').count(),await pg.locator('#ho-no').count()); await shot('1_hochg'); await ov(pg,tag,'hochg')
+    await pg.click('#ho-yes'); print(tag,'handover form: next disabled',await pg.is_disabled('#ho-next'),'|',await pg.text_content('#ho-left'))
+    for x in ['#ho-cb-dev','#ho-cp-intro','#ho-dc-net','#ho-dc-card','#ho-fee-y','#ho-rno-n','#ho-note-y']: await pg.click(x)
+    print(tag,'handover form filled: next',await pg.text_content('#ho-next'),'| disabled',await pg.is_disabled('#ho-next')); await shot('2_ho'); await ov(pg,tag,'ho')
+    await pg.click('#ho-next'); print(tag,'note screen ->',await pg.text_content('#tb-t'),'| warn',await pg.text_content('#ho-warn'))
+    await pg.click('#ho-save'); print(tag,'empty note ->',await pg.text_content('#ho-err'))
+    await pg.fill('#ho-txt','端末は後日お渡し。ケースの色は黒で確定済み'); await shot('3_honote'); await ov(pg,tag,'honote')
+    await pg.click('#ho-save'); print(tag,'note saved -> screen',await pg.text_content('#tb-t'),'|',await pg.text_content('.sec h2'))
+    other=await pg.evaluate("onDuty().map(s=>s.id).find(i=>i!==seg(V()).sid)")
+    await pg.click(f'#pick-{other}'); await saved(pg); print(tag,'picked new staff -> screen',await pg.text_content('#tb-t'),'| db',admin(VS))
+    await pg.locator('[data-a="procwho"]').first.click(); await saved(pg)
+    print(tag,'setup started (70+): screen',await pg.text_content('#tb-t'),'| fam alert',await pg.locator('#fam-box').count(),'| end disabled',await pg.is_disabled('#setup-end'),'| why',await pg.text_content('#setup-why'))
+    print(tag,'handover box',(await pg.text_content('#ho-box')).replace('\n',' ')[:160])
+    await shot('4_after_fam'); await ov(pg,tag,'after_fam')
+    print(tag,'tile label (home)',await pg.evaluate(f"tableState(S.tables.find(t=>t.id==='{tid}')).l"),'| alerts',await pg.evaluate("alerts().filter(a=>a.t.includes('70歳以上')).map(a=>a.t).join(' / ')"))
+    await pg.click('#role-mgr'); await pg.wait_for_timeout(300); print(tag,'manager: 70 table',(await pg.text_content('#mgr-70')).replace('\n',' ')[:140]); await shot('5_mgr'); await pg.click('#role-staff'); await pg.wait_for_timeout(300); print(tag,'back to staff -> screen',await pg.text_content('#tb-t'))
+    await pg.click('#go-home'); print(tag,'home counter',(await pg.text_content('#cnt-70')).strip(),'| tile',(await pg.locator(f'#table-{tid} .hd').text_content()).strip()); await shot('6_home'); await pg.click(f'#table-{tid}')
+    await pg.click('#fam-done'); await saved(pg); print(tag,'fam done:',await pg.text_content('#fam-ok'),'| end disabled',await pg.is_disabled('#setup-end'),'| why',await pg.text_content('#setup-why'))
+    await pg.click('#setup-sim-2'); print(tag,'sim chosen: why',await pg.text_content('#setup-why')); await pg.click('#setup-dev-6'); await saved(pg)
+    print(tag,'items chosen: end disabled',await pg.is_disabled('#setup-end'),'| why shown',await pg.locator('#setup-why').count()); await shot('7_setup_items')
+    await pg.click('#setup-end'); await saved(pg)
+    print(tag,'setup done: fc box',await pg.locator('#fc-box').count(),'| move start disabled',await pg.is_disabled('#move-start'),'| move-none disabled',await pg.is_disabled('#move-none'),'| why',await pg.text_content('#move-why')); await shot('8_fc'); await ov(pg,tag,'fc')
+    await pg.click('#fc-ym'); await saved(pg); print(tag,'fc ym: sign button',await pg.locator('#fc-sign').count()); await shot('9_fc_sign')
+    await pg.click('#fc-sign'); await saved(pg); print(tag,'fc signed:',await pg.text_content('#fc-ok'),'| move start disabled',await pg.is_disabled('#move-start'),'| alerts 70',await pg.evaluate("alerts().filter(a=>a.t.includes('70歳以上')).length"))
+    await pg.click('#move-start'); await pg.locator('[data-a="procwho"]').first.click(); await saved(pg)
+    print(tag,'move started: end disabled',await pg.is_disabled('#move-end'),'| why',await pg.text_content('#move-why'))
+    await pg.click('#move-data-y'); await pg.click('#move-card'); await pg.click('#move-sup'); await pg.click('#move-cp'); await pg.click('#move-cp'); await saved(pg)
+    print(tag,'move items: end disabled',await pg.is_disabled('#move-end'),'| db',admin(VS)); await shot('10_move_items'); await ov(pg,tag,'move_items')
+    await pg.click('#move-end'); await saved(pg); print(tag,'move done -> screen',await pg.text_content('#tb-t'))
+    await pg.click('#sv-skip'); await pg.click('#thanks-back'); await saved(pg); print(tag,'closed: db',admin(VS))
+    # 担当者が変わらない場合・Y!mobile以外
+    t2=await pg.evaluate("S.tables.find(t=>!t.v&&!t.auto).id")
+    await pg.click(f'#table-{t2}'); await pg.locator('[data-a="recv"]').first.click(); await pg.click('#type-out'); await hear(pg,'85歳以上'); await pg.click('#sh-done'); await pg.locator('[data-a="pick"]').first.click()
+    await pg.click('#w-carrier'); await pg.click('#serve-won'); await pg.click('#ho-no'); print(tag,'no change -> screen',await pg.text_content('#tb-t'),'| same staff',await pg.evaluate("V().segs.slice(-1)[0].sid===V().segs[0].sid"),'| ho',await pg.evaluate("JSON.stringify(V().ho)"))
+    await pg.locator('[data-a="procwho"]').first.click(); await pg.click('#fam-done'); await pg.click('#setup-sim-1'); await pg.click('#setup-dev-0'); await pg.click('#setup-end'); await saved(pg)
+    await pg.click('#fc-notym'); await saved(pg); print(tag,'not YM:',await pg.text_content('#fc-ok'),'| move start disabled',await pg.is_disabled('#move-start'))
+    await pg.click('#move-none'); await pg.click('#sv-skip'); await pg.click('#thanks-back'); await saved(pg)
+    # 管理画面の集計
+    R=admin("select json_build_object('senior',(public.app__check_report(array[9000],(now() at time zone 'Asia/Tokyo')::date,(now() at time zone 'Asia/Tokyo')::date))->'senior','handover',(public.app__check_report(array[9000],(now() at time zone 'Asia/Tokyo')::date,(now() at time zone 'Asia/Tokyo')::date))->'handover')")
+    print(tag,'report today (demo shop):',R)
+    print(tag,'errors',errs[:3])
 async def main():
     async with async_playwright() as p:
         b=await p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox','--allow-file-access-from-files'])
         import os
         admin("insert into accounts(login_id,kind,shop_id,staff_id) values ('kojin','table',1,2) on conflict do nothing")
         admin("insert into shops(shop_id,name,area,active,is_demo,opens_at,closes_at) values (2,'試験店2','試験',true,false,'10:00','19:00') on conflict do nothing; insert into accounts(login_id,kind,shop_id,staff_id) values ('kojin-m1','manager',1,1),('kojin-m2','manager',2,1),('kojin-hq','hq',null,1),('shiken-honbu','hq',null,null) on conflict do nothing")
+        if os.environ.get('CONLY'):
+            admin("select public.app__demo_seed(9000,true)"); await run_checks(b,'t',1024,768); admin("select public.app__demo_seed(9000,true)"); await run_checks(b,'m',390,844); print('rpc errors',CALLS['err'][:5]); await b.close(); return
         if os.environ.get('HONLY'):
             admin("select public.app__demo_seed(9000,true)"); await run_handover(b,1024,768); admin("select public.app__demo_seed(9000,true)"); await run_handover(b,390,844); print('rpc errors',CALLS['err'][:5]); await b.close(); return
         if os.environ.get('BONLY'):

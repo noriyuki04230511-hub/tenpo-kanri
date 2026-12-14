@@ -216,17 +216,49 @@ function timeSection(){
   const hr=m=>(Math.round(m/6)/10).toFixed(1), p=R.proc||{};
   const pm=(p.setupN||0)*(p.setupAvg||0)+(p.moveN||0)*(p.moveAvg||0);
   return `<section class="sec" id="time"><h2>現場の時間の使い方</h2><div class="box">
-    <div class="pills"><span class="pill">接客の合計<b>${hr(tot)}</b>時間（${n}組）</span><span class="pill">1組あたり<b>${n?Math.round(tot/n):'—'}</b>分</span><span class="pill">うち操作説明<b>${hr(gm)}</b>時間（${gn}組・${tot?pct(gm,tot):0}%）</span><span class="pill">うち顧客登録・データ移行<b>${hr(pm)}</b>時間（${tot?pct(pm,tot):0}%）</span></div>
+    <div class="pills"><span class="pill">接客の合計<b>${hr(tot)}</b>時間（${n}組）</span><span class="pill">1組あたり<b>${n?Math.round(tot/n):'—'}</b>分</span><span class="pill">うち操作説明<b>${hr(gm)}</b>時間（${gn}組・${tot?pct(gm,tot):0}%）</span><span class="pill">うち顧客登録・初期設定<b>${hr(pm)}</b>時間（${tot?pct(pm,tot):0}%）</span></div>
     ${tbl(['来店区分','平均（分）','合計時間','割合'],T.map(x=>`<tr><td style="white-space:normal;min-width:112px">${esc(x.label)}<small style="display:block;font-size:12px;color:var(--ink2)">${x.timed}組</small></td><td class="n${x.timed>0&&x.timed<5?' thin':''}">${x.avgMin==null?'—':x.avgMin}</td><td class="n">${hr(x.sumMin||0)}</td><td class="n">${tot?pct(x.sumMin||0,tot)+'%':'—'}</td></tr>`),[1,2,3])}
-    <p class="sub">時間は、受付を押してから卓が空くまでです。顧客登録・データ移行の時間は、その内数です（顧客登録 ${p.setupN||0}件・平均${p.setupAvg==null?'—':p.setupAvg}分、データ移行 ${p.moveN||0}件・平均${p.moveAvg==null?'—':p.moveAvg}分）。進行中の接客は含みません。${p.fixN?`完了時刻を修正した手続きが${p.fixN}件あります（下の履歴を参照）。`:''}${long?`4時間を超えた記録・日付が変わって自動で区切った記録が合わせて${long}件あり、終了の押し忘れとして時間の集計から除いています。`:''}組が5未満の平均は灰色（参考値）です。</p></div></section>`;
+    <p class="sub">時間は、受付を押してから卓が空くまでです。顧客登録・初期設定の時間は、その内数です（顧客登録 ${p.setupN||0}件・平均${p.setupAvg==null?'—':p.setupAvg}分、初期設定 ${p.moveN||0}件・平均${p.moveAvg==null?'—':p.moveAvg}分）。進行中の接客は含みません。${p.fixN?`完了時刻を修正した手続きが${p.fixN}件あります（下の履歴を参照）。`:''}${long?`4時間を超えた記録・日付が変わって自動で区切った記録が合わせて${long}件あり、終了の押し忘れとして時間の集計から除いています。`:''}組が5未満の平均は灰色（参考値）です。</p></div></section>`;
 }
 
+/* 工程ごとの確認事項・手続きの内容・引き継ぎ（2026-12-14） */
+function chkSection(){
+  const C=R.chk; if(!C) return '';
+  const sn=C.senior||{}, ho=C.handover||{}, hi=ho.items||{}, mv=C.move||{}, su=C.setup||[];
+  const NL=n=>n===0?'なし':n===6?'6台以上':n+'台', rate=(a,b)=>b?Math.round(a/b*100)+'%':'—';
+  const MV=[['data_y','データ移行あり'],['data_n','データ移行なし'],['card','クレジットカードの申し込み'],['content','コンテンツの登録・設定'],['cont','継続商材'],['sup','店頭サポート'],['cp','キャンペーン申し込み']];
+  const HI=[['cb_dev','CB：機種値引き'],['cb_cash','CB：現金CB金額'],['cp_intro','CP：紹介CP'],['cp_hikari','CP：おうち光割CP'],['cp_denki','CP：電気セット割'],['dc_net','割引：ネット割引'],['dc_oyako','割引：親子割'],['dc_denki','割引：電気割'],['dc_card','割引：クレジットカード割'],['fee_y','設定手数料あり'],['rno_y','予約番号の取得あり'],['note_y','注意事項あり']];
+  return `<section class="sec" id="checks"><h2>工程ごとの確認事項・手続きの内容・引き継ぎ</h2>
+  <div class="grid g2" style="gap:20px;align-items:start">
+   <div class="box" id="chk-senior"><h3 style="margin:0">70歳以上のお客様の確認</h3>
+    <div class="pills"><span class="pill">70歳以上の来店<b>${sn.n||0}</b>組</span><span class="pill">顧客登録に進んだ<b>${sn.reg||0}</b>組</span></div>
+    ${tbl(['確認すること','確認済み','対象','確認した割合'],[
+      `<tr><td>ご家族への架電</td><td class="n">${sn.fam||0}</td><td class="n">${sn.reg||0}</td><td class="n">${rate(sn.fam||0,sn.reg||0)}</td></tr>`,
+      `<tr><td>フォローコールの案内のサイン（Y!mobile）</td><td class="n">${sn.sign||0}</td><td class="n">${sn.ym||0}</td><td class="n">${rate(sn.sign||0,sn.ym||0)}</td></tr>`],[1,2,3])}
+    <p class="sub">対象：ご家族への架電＝70歳以上で顧客登録に進んだ組。フォローコール＝そのうちY!mobileの契約と選んだ組。</p></div>
+   <div class="box" id="chk-handover"><h3 style="margin:0">成約時の引き継ぎ</h3>
+    <div class="pills"><span class="pill">成約<b>${ho.won||0}</b>組</span><span class="pill">担当者が変わった<b>${ho.chg||0}</b>組</span></div>
+    ${tbl(['引き継いだ内容','組'],HI.filter(([k])=>hi[k]).map(([k,n])=>`<tr><td>${n}</td><td class="n">${hi[k]}</td></tr>`),[1])}
+    <p class="sub">注意事項の記入の内容は、受け取った担当者の卓の画面にだけ表示します。</p></div>
+  </div>
+  <div class="grid g2" style="gap:20px;align-items:start">
+   <div class="box" id="chk-setup"><h3 style="margin:0">顧客登録の内容ごとの平均時間</h3>
+    ${tbl(['内容','件数','平均（分）'],su.map(x=>`<tr><td>${x.k==='sim'?'SIM登録 '+NL(x.v):x.k==='dev'?'端末登録 '+NL(x.v):'内容の記録なし（12/14より前）'}</td><td class="n">${x.n}</td><td class="n">${pv(x.avg)}</td></tr>`),[1,2])}</div>
+   <div class="box" id="chk-move"><h3 style="margin:0">初期設定の内容ごとの平均時間</h3>
+    ${tbl(['内容','件数','平均（分）'],MV.filter(([k])=>mv[k]).map(([k,n])=>`<tr><td>${n}</td><td class="n">${mv[k].n}</td><td class="n">${pv(mv[k].avg)}</td></tr>`).concat(mv.none?[`<tr><td>内容の記録なし（12/14より前）</td><td class="n">${mv.none.n}</td><td class="n">${pv(mv.none.avg)}</td></tr>`]:[]),[1,2])}
+    <p class="sub">1件の初期設定に複数の項目があるときは、それぞれの項目に数えます。</p></div>
+  </div>
+  <div class="box" id="chk-staff"><h3 style="margin:0">スタッフごとの手続きの時間</h3>
+    ${tbl(['スタッフ','顧客登録（件）','平均（分）','初期設定（件）','平均（分）'],(C.staff||[]).map(x=>`<tr><td>${esc(x.name)}</td><td class="n">${x.sn}</td><td class="n">${pv(x.sa)}</td><td class="n">${x.mn}</td><td class="n">${pv(x.ma)}</td></tr>`),[1,2,3,4])}
+    <p class="sub">完了した手続きだけを数えます（「初期設定なし」は除く）。担当を交代した手続きは、最後の担当の分です。</p></div>
+  </section>`;
+}
 function fixSection(){
   const L=R.fixes||[]; if(!L.length) return '';
   const multi=new Set(L.map(x=>x.shop)).size>1, mn=(a,b)=>Math.round((a-b)/60000);
   return `<section class="sec" id="fixes"><h2>完了時刻の修正の履歴（手続きの完了の押し忘れ）</h2><div class="box">
     <div class="pills"><span class="pill">修正した手続き<b>${L.length}</b>件</span><span class="pill">短くした時間の合計<b>${L.reduce((a,x)=>a+Math.max(0,mn(x.pressed,x.s)-mn(x.e,x.s)),0)}</b>分</span></div>
-    ${tbl(['修正した日時',...(multi?['店舗']:[]),'卓・手続き','開始','押した時刻','直した完了時刻','所要（直す前→後）','直した人','手続きの担当'],L.map(x=>`<tr><td class="num">${md(x.at)} ${hm(x.at)}</td>${multi?`<td>${esc(x.shop)}</td>`:''}<td>${esc(x.tbl)}・${x.kind==='move'?'データ移行':'顧客登録'}${x.n>1?`<small style="display:block;font-size:12px;color:var(--ink2)">修正${x.n}回（最後の内容）</small>`:''}</td><td class="num">${hm(x.s)}</td><td class="num">${hm(x.pressed)}</td><td class="num">${hm(x.e)}</td><td class="num">${mn(x.pressed,x.s)}分 → ${mn(x.e,x.s)}分</td><td>${esc(x.by||'—')}</td><td>${esc(x.staff||'—')}</td></tr>`),[])}
+    ${tbl(['修正した日時',...(multi?['店舗']:[]),'卓・手続き','開始','押した時刻','直した完了時刻','所要（直す前→後）','直した人','手続きの担当'],L.map(x=>`<tr><td class="num">${md(x.at)} ${hm(x.at)}</td>${multi?`<td>${esc(x.shop)}</td>`:''}<td>${esc(x.tbl)}・${x.kind==='move'?'初期設定':'顧客登録'}${x.n>1?`<small style="display:block;font-size:12px;color:var(--ink2)">修正${x.n}回（最後の内容）</small>`:''}</td><td class="num">${hm(x.s)}</td><td class="num">${hm(x.pressed)}</td><td class="num">${hm(x.e)}</td><td class="num">${mn(x.pressed,x.s)}分 → ${mn(x.e,x.s)}分</td><td>${esc(x.by||'—')}</td><td>${esc(x.staff||'—')}</td></tr>`),[])}
     <p class="sub">卓の画面で「完了を押し忘れた（時刻を指定して完了）」「完了時刻を直す」を使った手続きの一覧です（選んだ期間の来店・新しい順50件）。手続きの時間の集計には、直した後の時刻を使います。直すたびの内容は、操作の記録にも残ります。</p>
   </div></section>`;
 }
@@ -349,6 +381,7 @@ function render(){
   ${prodSection()}
   ${hearSection()}
   ${timeSection()}
+  ${chkSection()}
   ${fixSection()}
   ${goalSection()}
   ${actSection()}
@@ -363,7 +396,7 @@ function render(){
       <p class="sub">順位づけのための表ではありません。提案が多く満足度が低い場合は、店舗別の満足度と合わせて確認します。</p></div></section>
   </div>
   <section class="sec"><h2>手続き・予約・お渡し・アンケート</h2><div class="box">
-    <div class="pills"><span class="pill">顧客登録の平均<b>${pv(pr.setupAvg)}</b>分</span><span class="pill">30分を超えた顧客登録<b>${pr.setupOver||0}</b>／${pr.setupN||0}件</span><span class="pill">データ移行の平均<b>${pv(pr.moveAvg)}</b>分</span><span class="pill">30分を超えたデータ移行<b>${pr.moveOver||0}</b>／${pr.moveN||0}件</span></div>
+    <div class="pills"><span class="pill">顧客登録の平均<b>${pv(pr.setupAvg)}</b>分</span><span class="pill">30分を超えた顧客登録<b>${pr.setupOver||0}</b>／${pr.setupN||0}件</span><span class="pill">初期設定の平均<b>${pv(pr.moveAvg)}</b>分</span><span class="pill">30分を超えた初期設定<b>${pr.moveOver||0}</b>／${pr.moveN||0}件</span></div>
     <div class="pills"><span class="pill">予約<b>${rv.total||0}</b>件</span><span class="pill">来店<b>${rv.came||0}</b>件</span><span class="pill">来店なし<b>${rv.noshow||0}</b>件</span><span class="pill">取消<b>${rv.cancel||0}</b>件</span><span class="pill">予約の来店率<b>${pv(pct(rv.came||0,(rv.came||0)+(rv.noshow||0)))}</b>${(rv.came||0)+(rv.noshow||0)?'%':''}</span></div>
     <div class="pills"><span class="pill">見積書お渡し<b>${act.estimate||0}</b>件</span><span class="pill">名刺お渡し<b>${act.card||0}</b>件</span><span class="pill">見込み登録<b>${act.prospect||0}</b>件</span></div>
     <div class="pills"><span class="pill">アンケート表示<b>${sAll.shown}</b>件</span><span class="pill">回答<b>${sAll.n}</b>件</span><span class="pill">対応<b>${pv(sAll.service)}</b>／5</span><span class="pill">説明の分かりやすさ<b>${pv(sAll.clarity)}</b>／5</span><span class="pill">また来たい<b>${pv(sAll.returnYes)}</b>${sAll.returnYes==null?'':'%'}</span></div>
