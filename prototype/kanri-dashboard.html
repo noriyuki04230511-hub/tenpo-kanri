@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>管理画面 ダッシュボード 試作 v0.1（見本の数字）</title>
+<meta name="claude:search" content="店舗管理システムの管理画面をダッシュボード式にした試作で、すべて見本の数字です。店舗・期間・見る人を選び、スタッフ別の工程時間（ヒアリング・接客・顧客登録・初期設定）を店舗平均との比較で色分けした表、台口ごとの積み上げ棒、スタッフ別×台口の表、個人の詳細、商材ごとの提案率を見られます。">
+<meta name="robots" content="noindex,nofollow">
+<style>
+:root{
+  color-scheme: light;
+  /* 卓の画面・管理画面と同じ文字と線。グラフの色は役割で決める */
+  --bg:#f3f5f7; --surface:#fff; --ink:#22303d; --ink2:#5b6976; --line:#d4dae1; --grid:#e7eaee; --tint:#eaf2fb;
+  --blue:#2a74c7; --blue-deep:#1f5ea6; --accent:#dd4468;
+  /* 工程の色（いつも同じ順・同じ色）：ヒアリング→接客→顧客登録→初期設定 */
+  --st1:#257de0; --st2:#f47230; --st3:#00b894; --st4:#f2a600;
+  /* 店舗平均との比較（速い＝青、遅い＝赤、平均＝灰色） */
+  --fast2:#2370cd; --fast1:#9dc8f7; --mid:#efefef; --slow1:#f6b3b3; --slow2:#dc3c3d;
+  /* 状態（色だけで伝えない：記号と言葉を必ず添える） */
+  --good:#0aac23; --good-ink:#006c10; --warn:#fbb315; --warn-ink:#8a5a00; --bad:#dc3c3d; --bad-ink:#b02a2b;
+  --ui:"Noto Sans JP","Hiragino Sans","Yu Gothic UI",system-ui,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--ui);background:var(--bg);color:var(--ink);line-height:1.6;font-size:15px;-webkit-text-size-adjust:100%}
+button{font:inherit;color:inherit;cursor:pointer;border:none;background:none}
+button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+.top{position:sticky;top:0;z-index:6;background:var(--surface);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:54px;padding:0 20px}
+.top h1{font-size:18px;font-weight:500;letter-spacing:.06em}
+.top .who{font-size:13px;color:var(--ink2)}
+.note{background:#fff9e6;border-bottom:1px solid #ecd79a;color:#6b5200;font-size:12.5px;padding:6px 20px}
+/* 条件の帯：1列にまとめる */
+.band{position:sticky;top:54px;z-index:5;background:var(--blue);color:#fff;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;padding:12px 20px}
+.band .grp{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.band .lbl{font-size:12px;opacity:.9;margin-right:2px}
+.band button,.band select{min-height:40px;padding:5px 14px;border:1px solid rgba(255,255,255,.8);border-radius:4px;color:#fff;background:transparent;font:inherit;font-size:14px}
+.band button[aria-pressed="true"]{background:#fff;color:var(--blue-deep);font-weight:500}
+.band select option{color:var(--ink)}
+main{max-width:1200px;margin:0 auto;padding:20px 20px 64px;display:flex;flex-direction:column;gap:26px}
+.sec{display:flex;flex-direction:column;gap:10px}
+.sec>h2{font-size:15.5px;font-weight:700;letter-spacing:.04em;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.sec>h2 .msg{font-size:13px;font-weight:400;color:var(--ink2);letter-spacing:0}
+.box{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+.sub{color:var(--ink2);font-size:12.5px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.chip{min-height:36px;padding:4px 12px;border:1px solid var(--line);border-radius:18px;font-size:13px;background:var(--surface);display:inline-flex;align-items:center;gap:6px}
+.chip[aria-pressed="true"]{border-color:var(--blue);background:var(--tint);color:var(--blue-deep);font-weight:500}
+.chip i{width:10px;height:10px;border-radius:2px;display:inline-block}
+.tbtn{font-size:12.5px;color:var(--blue);min-height:32px;padding:2px 4px;margin-left:auto}
+/* 数字のカード */
+.kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
+.kpi{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px 14px;display:flex;flex-direction:column;gap:4px;border-top:4px solid var(--line)}
+.kpi.good{border-top-color:var(--good)} .kpi.warn{border-top-color:var(--warn)} .kpi.bad{border-top-color:var(--bad)}
+.kpi .l{font-size:12.5px;color:var(--ink2)}
+.kpi .v{font-size:32px;font-weight:300;line-height:1.15;font-variant-numeric:tabular-nums}
+.kpi .v small{font-size:14px;margin-left:2px;color:var(--ink2)}
+.kpi .f{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--ink2)}
+.st{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:500;padding:1px 8px;border-radius:10px}
+.st.good{background:#e3f5e6;color:var(--good-ink)} .st.warn{background:#fff3d6;color:var(--warn-ink)} .st.bad{background:#fde6e6;color:var(--bad-ink)}
+.dl{font-variant-numeric:tabular-nums}
+.dl.better{color:var(--good-ink)} .dl.worse{color:var(--bad-ink)}
+/* スタッフ別の色の表 */
+.heat{width:100%;border-collapse:separate;border-spacing:3px;font-size:14px}
+.heat th{font-size:12px;color:var(--ink2);font-weight:400;text-align:center;padding:4px 6px;white-space:nowrap}
+.heat th:first-child{text-align:left}
+.heat td{border-radius:4px;text-align:center;padding:8px 6px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.heat td.name{text-align:left;background:none;padding-left:4px}
+.heat td .m{font-size:16px} .heat td .n{font-size:11px;color:var(--ink2);margin-left:3px}
+.heat tr.sel td.name{font-weight:700} .heat tr.sel td.name::before{content:"▶ ";color:var(--accent)}
+.heat tr.me td.name::after{content:"（あなた）";font-size:11.5px;color:var(--accent);margin-left:3px}
+.heat tr.avg td{background:var(--bg) !important;font-weight:500}
+.heat tbody tr:not(.avg){cursor:pointer}
+.heat tbody tr:not(.avg):hover td.name{color:var(--blue)}
+.c-f2{background:var(--fast2);color:#fff} .c-f2 .n{color:#dbe8fb !important}
+.c-f1{background:var(--fast1)} .c-m{background:var(--mid)} .c-s1{background:var(--slow1)}
+.c-s2{background:var(--slow2);color:#fff} .c-s2 .n{color:#fde0e0 !important}
+.c-na{background:#fafbfc;color:#a3adb7}
+.scale{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink2);flex-wrap:wrap}
+.scale span.sw{display:inline-block;width:26px;height:12px;border-radius:2px}
+/* 台口ごと（横の積み上げ棒） */
+.stack{display:grid;grid-template-columns:74px 1fr 64px;gap:8px 10px;align-items:center;font-size:13.5px}
+.stack .bar{display:flex;height:22px;gap:2px;align-items:stretch}
+.stack .bar span{display:block;height:100%;min-width:2px}
+.stack .bar span:first-child{border-radius:4px 0 0 4px} .stack .bar span:last-child{border-radius:0 4px 4px 0}
+.stack .bar span:only-child{border-radius:4px}
+.stack .tot{text-align:right;font-variant-numeric:tabular-nums} .stack .tot small{color:var(--ink2);font-size:11.5px;display:block;line-height:1.1}
+.stack .k{white-space:nowrap}
+.stack .ref{grid-column:2;height:8px;position:relative;margin-top:-6px}
+.stack .ref b{position:absolute;top:0;width:2px;height:8px;background:var(--ink)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--ink2)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+/* 個人の詳細 */
+.grid2{display:grid;gap:16px;grid-template-columns:1fr 1fr;align-items:start}
+.grid2>*{min-width:0}
+@media (max-width:820px){.grid2{grid-template-columns:1fr}}
+.cmp{display:grid;grid-template-columns:86px 1fr 150px;gap:6px 10px;align-items:center;font-size:13.5px}
+.cmp .track{position:relative;height:26px}
+.cmp .track .me{position:absolute;left:0;top:4px;height:18px;border-radius:0 4px 4px 0}
+.cmp .track .av{position:absolute;top:0;width:2px;height:26px;background:var(--ink)}
+.cmp .v{text-align:right;font-variant-numeric:tabular-nums}
+.cmp .v small{display:block;font-size:11.5px;color:var(--ink2);line-height:1.1}
+.tl{display:grid;grid-template-columns:92px 1fr;gap:5px 10px;align-items:center;font-size:12.5px}
+.tl .bar{display:flex;height:16px;gap:2px}
+.tl .bar span{display:block;height:100%}
+.tl .bar span:first-child{border-radius:3px 0 0 3px} .tl .bar span:last-child{border-radius:0 3px 3px 0}
+.tl .lab{color:var(--ink2);white-space:nowrap;font-variant-numeric:tabular-nums}
+/* 表で見る */
+table.plain{width:100%;border-collapse:collapse;font-size:13.5px}
+table.plain th,table.plain td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+table.plain th{font-size:12px;color:var(--ink2);font-weight:400;background:var(--bg)}
+table.plain th:first-child,table.plain td:first-child{text-align:left}
+.scroll{overflow-x:auto}
+.hide{display:none}
+/* 吹き出し */
+#tip{position:fixed;z-index:20;pointer-events:none;background:#22303d;color:#fff;font-size:12.5px;line-height:1.5;padding:7px 10px;border-radius:6px;max-width:260px;display:none;box-shadow:0 2px 8px rgba(0,0,0,.18)}
+.insight{border-left:4px solid var(--accent);background:#fff5f7;padding:10px 14px;border-radius:0 6px 6px 0;font-size:13.5px}
+.insight b{font-weight:700}
+.prod{width:100%;border-collapse:separate;border-spacing:3px;font-size:13px}
+.prod th{font-size:11.5px;color:var(--ink2);font-weight:400;padding:3px 4px;white-space:nowrap}
+.prod td{text-align:center;padding:6px 4px;border-radius:4px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.prod td.name{text-align:left;background:none}
+footer{max-width:1200px;margin:0 auto;padding:0 20px 40px;font-size:12px;color:var(--ink2)}
+footer ol{padding-left:18px;display:flex;flex-direction:column;gap:3px}
+@media (max-width:900px){.kpis{grid-template-columns:repeat(3,1fr)}}
+@media (max-width:560px){
+  .band{position:static}
+  .top{padding:0 14px} .top h1{font-size:15.5px} .band{padding:10px 14px;top:54px} main{padding:16px 12px 56px}
+  .kpis{grid-template-columns:repeat(2,1fr)} .kpi .v{font-size:27px}
+  .box{padding:14px 12px} .heat td{padding:7px 3px} .heat td .m{font-size:14.5px} .heat td .n{display:none}
+  .stack{grid-template-columns:56px 1fr 54px} .cmp{grid-template-columns:70px 1fr 112px}
+  .band .lbl{width:100%}
+}
+@media (forced-colors:active){.heat td,.stack .bar span,.tl .bar span{forced-color-adjust:none}}
+</style>
+</head>
+<body>
+<header class="top"><h1>管理画面（ダッシュボード）</h1><span class="who" id="who"></span></header>
+<div class="note">試作 v0.1：すべて見本の数字です（本物のお客様・スタッフ・店舗ではありません）。本番の管理画面はまだ変わっていません。</div>
+<div class="band" id="band"></div>
+<main id="app"></main>
+<footer>
+  <p style="margin-bottom:6px;font-weight:500">数字の出し方（本番で使う予定の定義）</p>
+  <ol>
+    <li>ヒアリング：受付を押してから、ヒアリングを保存するまで。担当は受付の担当。来店区分がヒアリングなしの組は数えない。</li>
+    <li>接客：ヒアリングのあと、接客の担当を選んでから、成約または終了を押すまで。担当は接客の担当。</li>
+    <li>顧客登録・初期設定：担当を選んで計測を始めてから、完了を押すまで。担当はその手続きの担当（途中で交代したときは、最後の担当）。「なし」の組と、完了時刻を直した組は、直した後の時刻で数える。</li>
+    <li>台口：1組で獲得した携帯の件数（1件口〜5件口以上）。顧客登録で選ぶSIM・端末の台数とは別に数える。</li>
+    <li>色：その店舗の平均より何％速いか・遅いか。20％以上速い＝濃い青、10〜20％速い＝薄い青、±10％以内＝灰色、10〜20％遅い＝薄い赤、20％以上遅い＝濃い赤。3件未満は色を付けない。</li>
+    <li>カードの基準（仮）：ヒアリング5分以内・接客30分以内・顧客登録30分以内・初期設定30分以内を「良い」、それぞれ1.5倍までを「注意」、超えたら「要確認」。成約率は30％以上「良い」、20％以上「注意」。</li>
+  </ol>
+</footer>
+<div id="tip" role="tooltip"></div>
+<script>
+'use strict';
+/* ---------- 見本のデータ（決まった種から作るので、開くたびに同じ数字） ---------- */
+let seed=20261217; const rnd=()=>{seed=(seed*1103515245+12345)%2147483648; return seed/2147483648;};
+const gauss=()=>{let s=0; for(let i=0;i<6;i++) s+=rnd(); return (s-3)/1.0;};
+const STAGES=[{k:'hear',l:'ヒアリング',c:'var(--st1)',base:5},{k:'serve',l:'接客',c:'var(--st2)',base:30},{k:'setup',l:'顧客登録',c:'var(--st3)',base:30},{k:'move',l:'初期設定',c:'var(--st4)',base:30}];
+const MOVE_IT=[['data_y','データ移行あり',14],['data_n','データ移行なし',0],['card','クレジットカードの申し込み',6],['content','コンテンツの登録・設定',8],['cont','継続商材',4],['sup','店頭サポート',3],['cp','キャンペーン申し込み',5]];
+const PRODUCTS=['携帯','光回線','でんき','コンテンツ','保険','タブレット','ルーター','アクセサリー','店頭サポート'];
+const SHOPS=[
+  {id:1,name:'見本店 東',staff:[['見本 一郎',.82,.9],['見本 二郎',1.0,1.0],['見本 三郎',1.25,1.15],['見本 四郎',.95,1.35],['見本 五郎',1.1,.85],['見本 六郎',1.45,1.2]]},
+  {id:2,name:'見本店 西',staff:[['見本 七郎',.9,1.0],['見本 八郎',1.05,1.1],['見本 九郎',1.2,.9],['見本 十郎',.85,1.25]]}
+];
+const TODAY=new Date(2026,11,17); const DAY=86400000;
+const V=[]; // 1組ずつの記録
+SHOPS.forEach(sh=>{
+  sh.staff.forEach((s,i)=>{s.push(sh.id*100+i);});
+  for(let d=0;d<60;d++){
+    const day=new Date(TODAY.getTime()-d*DAY), we=[0,6].includes(day.getDay()), n=Math.round((we?9:5)*(sh.id===1?1:.75)+rnd()*3);
+    for(let j=0;j<n;j++){
+      const rec=sh.staff[Math.floor(rnd()*sh.staff.length)], ser=sh.staff[Math.floor(rnd()*sh.staff.length)];
+      const typ=rnd(); const heard=typ>.18; const won=rnd()<(.22+(1/ser[1]-.8)*.35);
+      const r=rnd(), qty=!won?0:(r<.55?1:r<.80?2:r<.92?3:r<.97?4:5+Math.floor(rnd()*2));
+      const v={shop:sh.id,day:d,date:day,heard,won,qty,t:{},by:{}};
+      if(heard){v.t.hear=Math.max(1,4.2*rec[1]+gauss()*1.1); v.by.hear=rec[3];}
+      v.t.serve=Math.max(4,(won?24:14)*ser[1]+gauss()*4+(won?qty*2.5:0)); v.by.serve=ser[3];
+      v.prop=PRODUCTS.map((p,k)=>rnd()<(k===0?.85:.55-k*.04)*(1.1-ser[1]*.15)); v.got=v.prop.map((p,k)=>p&&rnd()<(k===0?(won?1:0):.28/ser[1]));
+      if(won){
+        const a=sh.staff[Math.floor(rnd()*sh.staff.length)], b=rnd()<.6?a:sh.staff[Math.floor(rnd()*sh.staff.length)];
+        v.t.setup=Math.max(6,(14+qty*8.5)*a[2]+gauss()*3); v.by.setup=a[3];
+        v.items={data:rnd()<.62?'y':'n'}; ['card','content','cont','sup','cp'].forEach(k=>{v.items[k]=rnd()<({card:.22,content:.45,cont:.3,sup:.35,cp:.4})[k];});
+        if(rnd()<.9){let m=(10+qty*7)*b[2]; if(v.items.data==='y') m+=14*b[2]; ['card','content','cont','sup','cp'].forEach(k=>{if(v.items[k]) m+=({card:6,content:8,cont:4,sup:3,cp:5})[k];}); v.t.move=Math.max(5,m+gauss()*3); v.by.move=b[3];}
+      }
+      V.push(v);
+    }
+  }
+});
+const STAFF={}; SHOPS.forEach(sh=>sh.staff.forEach(s=>{STAFF[s[3]]={id:s[3],name:s[0],shop:sh.id};}));
+
+/* ---------- 画面の状態 ---------- */
+const S={qstage:'setup',shop:1,days:30,view:'mgr',me:102,sel:null,stages:{hear:true,serve:true,setup:true,move:true},qtyFor:'shop',sort:'name',tables:{}};
+const $=id=>document.getElementById(id), esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const f1=x=>x==null||isNaN(x)?'—':(Math.round(x*10)/10).toFixed(1), pc=(a,b)=>b?Math.round(a/b*1000)/10:null;
+const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
+const md=d=>`${d.getMonth()+1}/${d.getDate()}`;
+
+function rows(days){return V.filter(v=>v.shop===S.shop&&v.day<days);}
+function prevRows(){return V.filter(v=>v.shop===S.shop&&v.day>=S.days&&v.day<S.days*2);}
+function stageVals(rs,k,staff){return rs.filter(v=>v.t[k]!=null&&(staff==null||v.by[k]===staff)).map(v=>v.t[k]);}
+function status(k,val){ if(val==null) return null; if(k==='rate') return val>=30?'good':val>=20?'warn':'bad'; const b=STAGES.find(s=>s.k===k).base; return val<=b?'good':val<=b*1.5?'warn':'bad';}
+const ST_LABEL={good:'✓ 良い',warn:'△ 注意',bad:'！ 要確認'};
+function heatClass(val,ref,n){ if(val==null||n<3||!ref) return 'c-na'; const r=(val-ref)/ref; return r<=-.2?'c-f2':r<=-.1?'c-f1':r<.1?'c-m':r<.2?'c-s1':'c-s2';}
+function qtyKey(q){return q>=5?5:q;}
+const QLAB=q=>q>=5?'5件口以上':q+'件口';
+
+/* ---------- 描画 ---------- */
+function band(){
+  const shopStaff=SHOPS.find(s=>s.id===S.shop).staff;
+  $('band').innerHTML=`
+   <div class="grp" role="group" aria-label="店舗"><span class="lbl">店舗</span><select id="shop" aria-label="店舗">${SHOPS.map(s=>`<option value="${s.id}" ${s.id===S.shop?'selected':''}>${esc(s.name)}</option>`).join('')}</select></div>
+   <div class="grp" role="group" aria-label="期間"><span class="lbl">期間</span>${[[1,'今日'],[7,'7日間'],[30,'30日間']].map(([d,l])=>`<button data-a="days" data-v="${d}" aria-pressed="${S.days===d}">${l}</button>`).join('')}</div>
+   <div class="grp" role="group" aria-label="見る人（試作の切り替え）"><span class="lbl">見る人（試作）</span><button data-a="view" data-v="mgr" aria-pressed="${S.view==='mgr'}">店長</button><button data-a="view" data-v="staff" aria-pressed="${S.view==='staff'}">スタッフ本人</button>
+   ${S.view==='staff'?`<select id="me" aria-label="ログインしているスタッフ">${shopStaff.map(s=>`<option value="${s[3]}" ${s[3]===S.me?'selected':''}>${esc(s[0])}</option>`).join('')}</select>`:''}</div>`;
+  $('who').textContent=S.view==='mgr'?'店長のIDで見ている画面（見本）':`${STAFF[S.me].name}さんのIDで見ている画面（見本）`;
+}
+function kpis(rs,prev){
+  const won=rs.filter(v=>v.won).length, rate=pc(won,rs.length), prate=pc(prev.filter(v=>v.won).length,prev.length);
+  const cards=[{l:'来店（組）',v:rs.length,u:'組',d:rs.length-prev.length,du:'組',better:1}];
+  cards.push({l:'成約率',v:rate,u:'%',d:rate!=null&&prate!=null?rate-prate:null,du:'pt',better:1,st:status('rate',rate),fmt:f1});
+  STAGES.forEach(s=>{const a=avg(stageVals(rs,s.k)), b=avg(stageVals(prev,s.k)); cards.push({l:s.l+'の平均',v:a,u:'分',d:a!=null&&b!=null?a-b:null,du:'分',better:-1,st:status(s.k,a),fmt:f1,n:stageVals(rs,s.k).length});});
+  return `<div class="kpis">${cards.map(c=>{const dv=c.d==null?'':`<span class="dl ${c.d*c.better>0?'better':c.d*c.better<0?'worse':''}">${c.d>0?'+':c.d<0?'▲':'±'}${(c.fmt||String)(Math.abs(c.d))}${c.du}</span>`;
+    return `<div class="kpi ${c.st||''}"><div class="l">${c.l}</div><div class="v">${c.v==null?'—':(c.fmt||String)(c.v)}<small>${c.v==null?'':c.u}</small></div>
+    <div class="f">${c.st?`<span class="st ${c.st}">${ST_LABEL[c.st]}</span>`:''}${dv?`前の${S.days===1?'日':S.days+'日間'}より ${dv}`:''}${c.n!=null?`<span>${c.n}件</span>`:''}</div></div>`;}).join('')}</div>`;
+}
+function heat(rs){
+  const sh=SHOPS.find(s=>s.id===S.shop), st=STAGES.filter(s=>S.stages[s.k]);
+  const ref={}; st.forEach(s=>ref[s.k]=avg(stageVals(rs,s.k)));
+  let list=sh.staff.map(s=>{const o={id:s[3],name:s[0],c:{}}; st.forEach(x=>{const a=stageVals(rs,x.k,s[3]); o.c[x.k]={v:avg(a),n:a.length};}); o.won=rs.filter(v=>v.by.serve===s[3]&&v.won).length; o.vis=rs.filter(v=>v.by.serve===s[3]).length; return o;});
+  if(S.sort!=='name') list.sort((a,b)=>(b.c[S.sort]?.v??-1)-(a.c[S.sort]?.v??-1));
+  const cell=(o,k)=>{const c=o.c[k]; return `<td class="${heatClass(c.v,ref[k],c.n)}" data-tip="${esc(o.name)}・${STAGES.find(s=>s.k===k).l}｜平均 ${f1(c.v)}分（${c.n}件）｜店舗の平均 ${f1(ref[k])}分${c.n>=3&&c.v!=null?`｜平均より ${Math.abs(Math.round((c.v-ref[k])/ref[k]*100))}％${c.v<=ref[k]?'速い':'遅い'}`:''}"><span class="m">${f1(c.v)}</span><span class="n">${c.n}件</span></td>`;};
+  // いちばん差が大きい工程（遅い側）を1つ挙げる
+  let worst=null; list.forEach(o=>st.forEach(s=>{const c=o.c[s.k]; if(c.n>=3&&c.v!=null&&ref[s.k]){const r=(c.v-ref[s.k])/ref[s.k]; if(!worst||r>worst.r) worst={r,o,s,c};}}));
+  const tid='t-heat';
+  return `<section class="sec"><h2>スタッフ別・工程ごとの平均時間（分）<span class="msg">行を押すと、その人の詳しい内容に切り替わります</span></h2><div class="box">
+    <div class="row">${STAGES.map(s=>`<button class="chip" data-a="stage" data-v="${s.k}" aria-pressed="${S.stages[s.k]}"><i style="background:${s.c}"></i>${s.l}</button>`).join('')}
+      <label class="sub" style="margin-left:auto">並び順 <select id="sort" style="font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--line);border-radius:4px"><option value="name">名前の順</option>${st.map(s=>`<option value="${s.k}" ${S.sort===s.k?'selected':''}>${s.l}が遅い順</option>`).join('')}</select></label></div>
+    ${worst&&worst.r>=.2?`<div class="insight"><b>${esc(worst.o.name)}さんの${worst.s.l}</b>は平均 ${f1(worst.c.v)}分で、店舗の平均（${f1(ref[worst.s.k])}分）より <b>${Math.round(worst.r*100)}％遅い</b>です（${worst.c.n}件）。台口ごとの内訳で、どの件数のときに時間がかかっているかを確認してください。</div>`:''}
+    <div class="scroll"><table class="heat" aria-label="スタッフ別・工程ごとの平均時間"><thead><tr><th>スタッフ</th>${st.map(s=>`<th>${s.l}</th>`).join('')}<th>接客した組</th><th>成約</th></tr></thead><tbody>
+    ${list.map(o=>`<tr data-a="pick" data-v="${o.id}" class="${o.id===S.sel?'sel':''} ${S.view==='staff'&&o.id===S.me?'me':''}"><td class="name">${esc(o.name)}</td>${st.map(s=>cell(o,s.k)).join('')}<td class="num" style="background:none">${o.vis}</td><td class="num" style="background:none">${o.won}</td></tr>`).join('')}
+    <tr class="avg"><td class="name">店舗の平均</td>${st.map(s=>`<td><span class="m">${f1(ref[s.k])}</span><span class="n">${stageVals(rs,s.k).length}件</span></td>`).join('')}<td>${rs.length}</td><td>${rs.filter(v=>v.won).length}</td></tr>
+    </tbody></table></div>
+    <div class="scale" aria-label="色の見方"><span>店舗の平均より</span><span class="sw" style="background:var(--fast2)"></span>20％以上速い<span class="sw" style="background:var(--fast1)"></span>10〜20％速い<span class="sw" style="background:var(--mid)"></span>±10％<span class="sw" style="background:var(--slow1)"></span>10〜20％遅い<span class="sw" style="background:var(--slow2)"></span>20％以上遅い<span class="sw" style="background:#fafbfc;border:1px solid var(--line)"></span>3件未満</div>
+  </div></section>`;
+}
+function qtySection(rs){
+  const st=STAGES.filter(s=>S.stages[s.k]); const who=S.qtyFor==='staff'&&S.sel?S.sel:null;
+  const qs=[1,2,3,4,5].map(q=>{const g=rs.filter(v=>v.won&&qtyKey(v.qty)===q); const parts=st.map(s=>{const a=g.filter(v=>v.t[s.k]!=null&&(who==null||v.by[s.k]===who)).map(v=>v.t[s.k]); return {s,v:avg(a),n:a.length};}); const tot=parts.reduce((x,p)=>x+(p.v||0),0); return {q,n:g.filter(v=>who==null||Object.values(v.by).includes(who)).length,parts,tot};});
+  const storeQ=[1,2,3,4,5].map(q=>{const g=rs.filter(v=>v.won&&qtyKey(v.qty)===q); return st.reduce((x,s)=>x+(avg(g.filter(v=>v.t[s.k]!=null).map(v=>v.t[s.k]))||0),0);});
+  const mx=Math.max(1,...qs.map(x=>x.tot),...(who?storeQ:[0]));
+  const tid='t-qty', showT=S.tables[tid];
+  return `<section class="sec"><h2>台口ごとの時間（成約した組）<span class="msg">1件口〜5件口以上で、工程ごとにかかった平均時間を積み上げています</span></h2><div class="box">
+    <div class="row"><button class="chip" data-a="qfor" data-v="shop" aria-pressed="${S.qtyFor==='shop'||!S.sel}">店舗全体</button><button class="chip" data-a="qfor" data-v="staff" aria-pressed="${S.qtyFor==='staff'&&!!S.sel}" ${S.sel?'':'disabled'}>${S.sel?esc(STAFF[S.sel].name)+'さんが担当した工程':'スタッフを選ぶと切り替えられます'}</button>
+      <button class="tbtn" data-a="tbl" data-v="${tid}">${showT?'グラフで見る':'表で見る'}</button></div>
+    <div class="legend">${st.map(s=>`<span><i style="background:${s.c}"></i>${s.l}</span>`).join('')}${who?'<span><i style="background:var(--ink);width:2px"></i>店舗全体の合計</span>':''}</div>
+    ${showT?`<div class="scroll"><table class="plain"><thead><tr><th>台口</th><th>組数</th>${st.map(s=>`<th>${s.l}</th>`).join('')}<th>合計</th>${who?'<th>店舗全体の合計</th>':''}</tr></thead><tbody>${qs.map((x,i)=>`<tr><td>${QLAB(x.q)}</td><td>${x.n}</td>${x.parts.map(p=>`<td>${f1(p.v)}</td>`).join('')}<td>${f1(x.tot)}</td>${who?`<td>${f1(storeQ[i])}</td>`:''}</tr>`).join('')}</tbody></table></div>`:
+    `<div class="stack">${qs.map((x,i)=>`<span class="k">${QLAB(x.q)}</span><div><div class="bar">${x.parts.filter(p=>p.v).map(p=>`<span style="width:${p.v/mx*100}%;background:${p.s.c}" data-tip="${QLAB(x.q)}・${p.s.l}｜平均 ${f1(p.v)}分（${p.n}件）"></span>`).join('')}</div>${who?`<div class="ref"><b style="left:${storeQ[i]/mx*100}%" data-tip="店舗全体の合計 ${f1(storeQ[i])}分"></b></div>`:''}</div><span class="tot"><b>${f1(x.tot)}</b>分<small>${x.n}組</small></span>`).join('')}</div>`}
+    <p class="sub">台口が増えるほど顧客登録・初期設定が長くなるのは自然です。同じ台口で店舗全体より長い工程があれば、そこが練習の対象です。</p>
+  </div></section>`;
+}
+function qtyMatrix(rs){
+  const sh=SHOPS.find(s=>s.id===S.shop), k=S.qstage, opts=[...STAGES.map(s=>[s.k,s.l]),['all','合計']];
+  const val=(g,staff)=>{ if(k!=='all'){const a=g.filter(v=>v.t[k]!=null&&(staff==null||v.by[k]===staff)).map(v=>v.t[k]); return {v:avg(a),n:a.length};}
+    const a=g.filter(v=>staff==null||STAGES.some(s=>v.by[s.k]===staff)).map(v=>STAGES.reduce((x,s)=>x+(v.t[s.k]||0),0)); return {v:avg(a),n:a.length};};
+  const g=q=>rs.filter(v=>v.won&&qtyKey(v.qty)===q), Q=[1,2,3,4,5], ref=Q.map(q=>val(g(q),null));
+  const lab=opts.find(o=>o[0]===k)[1];
+  return `<section class="sec"><h2>スタッフ別×台口の平均時間（分）<span class="msg">同じ台口の店舗の平均と比べて色を付けています</span></h2><div class="box">
+   <div class="row">${opts.map(([kk,l])=>`<button class="chip" data-a="qstage" data-v="${kk}" aria-pressed="${k===kk}">${kk==='all'?'':`<i style="background:${STAGES.find(s=>s.k===kk).c}"></i>`}${l}</button>`).join('')}</div>
+   <div class="scroll"><table class="heat" aria-label="スタッフ別×台口の${lab}の平均時間"><thead><tr><th>スタッフ</th>${Q.map(q=>`<th>${QLAB(q)}</th>`).join('')}</tr></thead><tbody>
+   ${sh.staff.map(s=>`<tr data-a="pick" data-v="${s[3]}" class="${s[3]===S.sel?'sel':''} ${S.view==='staff'&&s[3]===S.me?'me':''}"><td class="name">${esc(s[0])}</td>${Q.map((q,i)=>{const c=val(g(q),s[3]); return `<td class="${heatClass(c.v,ref[i].v,c.n)}" data-tip="${esc(s[0])}・${QLAB(q)}・${lab}｜平均 ${f1(c.v)}分（${c.n}件）｜店舗の${QLAB(q)}の平均 ${f1(ref[i].v)}分"><span class="m">${f1(c.v)}</span><span class="n">${c.n}件</span></td>`;}).join('')}</tr>`).join('')}
+   <tr class="avg"><td class="name">店舗の平均</td>${ref.map(c=>`<td><span class="m">${f1(c.v)}</span><span class="n">${c.n}件</span></td>`).join('')}</tr></tbody></table></div>
+   <p class="sub">${k==='all'?'合計は、その組の4つの工程の時間を足したものです（スタッフの行は、どれか1つの工程を担当した組）。':`${lab}を担当した組だけを数えています。`}件数が少ない台口（3件未満）は色を付けていません。</p>
+  </div></section>`;
+}
+function detail(rs){
+  if(!S.sel) return `<section class="sec"><h2>スタッフの詳しい内容</h2><div class="box"><p class="sub">上の表で、スタッフの行を押してください。</p></div></section>`;
+  const p=STAFF[S.sel], st=STAGES;
+  const cm=st.map(s=>{const a=stageVals(rs,s.k,S.sel); return {s,me:avg(a),n:a.length,av:avg(stageVals(rs,s.k))};}); const mx=Math.max(1,...cm.map(c=>Math.max(c.me||0,c.av||0)))*1.1;
+  const mine=rs.filter(v=>Object.values(v.by).includes(S.sel)).sort((a,b)=>a.day-b.day).slice(0,10);
+  const tmax=Math.max(1,...mine.map(v=>st.reduce((x,s)=>x+(v.t[s.k]||0),0)));
+  const won=rs.filter(v=>v.by.serve===S.sel&&v.won).length, vis=rs.filter(v=>v.by.serve===S.sel).length;
+  const its=MOVE_IT.map(([k,l])=>{const g=rs.filter(v=>v.t.move!=null&&v.by.move===S.sel&&(k==='data_y'?v.items.data==='y':k==='data_n'?v.items.data==='n':v.items[k])); const ga=rs.filter(v=>v.t.move!=null&&(k==='data_y'?v.items.data==='y':k==='data_n'?v.items.data==='n':v.items[k])); return {l,me:avg(g.map(v=>v.t.move)),n:g.length,av:avg(ga.map(v=>v.t.move))};});
+  return `<section class="sec"><h2>${esc(p.name)}さんの詳しい内容<span class="msg">黒い縦線は店舗の平均です</span></h2><div class="grid2">
+   <div class="box"><p style="font-weight:500">工程ごとの平均時間</p><div class="cmp">${cm.map(c=>`<span>${c.s.l}</span><div class="track"><span class="me" style="width:${(c.me||0)/mx*100}%;background:${c.s.c}" data-tip="${esc(p.name)}さん ${f1(c.me)}分（${c.n}件）"></span><span class="av" style="left:${(c.av||0)/mx*100}%" data-tip="店舗の平均 ${f1(c.av)}分"></span></div><span class="v"><b>${f1(c.me)}</b>分<small>平均 ${f1(c.av)}分・${c.n}件</small></span>`).join('')}</div>
+     <p class="sub">接客した組 ${vis}組、そのうち成約 ${won}組（成約率 ${f1(pc(won,vis))}％）</p></div>
+   <div class="box"><p style="font-weight:500">初期設定の内容ごとの平均時間（${esc(p.name)}さんが担当した初期設定）</p><div class="scroll"><table class="plain"><thead><tr><th>内容</th><th>件数</th><th>平均</th><th>店舗の平均</th><th>差</th></tr></thead><tbody>
+     ${its.map(x=>{const d=x.me!=null&&x.av!=null?x.me-x.av:null; return `<tr><td>${x.l}</td><td>${x.n}</td><td>${x.me==null?'—':f1(x.me)+'分'}</td><td>${x.av==null?'—':f1(x.av)+'分'}</td><td class="dl ${d==null?'':d<0?'better':'worse'}">${d==null?'—':(d>0?'+':'▲')+f1(Math.abs(d))+'分'}</td></tr>`;}).join('')}</tbody></table></div>
+     <p class="sub">1件の初期設定に複数の内容があるときは、それぞれの行に数えます。</p></div>
+   <div class="box" style="grid-column:1/-1"><p style="font-weight:500">最近の10組（工程ごとの時間）</p><div class="legend">${st.map(s=>`<span><i style="background:${s.c}"></i>${s.l}</span>`).join('')}</div>
+     <div class="tl">${mine.map(v=>{const tot=st.reduce((x,s)=>x+(v.t[s.k]||0),0); return `<span class="lab">${md(v.date)} ${v.won?QLAB(v.qty):'成約なし'}</span><div class="bar" style="width:${tot/tmax*100}%">${st.filter(s=>v.t[s.k]!=null).map(s=>`<span style="flex:${v.t[s.k]};background:${s.c};${v.by[s.k]===S.sel?'':'opacity:.35'}" data-tip="${md(v.date)}・${s.l} ${f1(v.t[s.k])}分｜担当 ${esc(STAFF[v.by[s.k]].name)}"></span>`).join('')}</div>`;}).join('')}</div>
+     <p class="sub">薄い色の工程は、ほかのスタッフが担当した部分です。</p></div>
+  </div></section>`;
+}
+function prodSection(rs){
+  const sh=SHOPS.find(s=>s.id===S.shop);
+  const tone=(v)=>v==null?'background:#fafbfc;color:#a3adb7':`background:${['#eef4fc','#cce3fd','#9dc8f7','#519ced','#2370cd'][Math.min(4,Math.floor(v/20))]};color:${v>=60?'#fff':'var(--ink)'}`;
+  const line=(name,list)=>`<tr><td class="name">${esc(name)}</td>${PRODUCTS.map((p,k)=>{const pr=list.filter(v=>v.prop[k]).length, g=list.filter(v=>v.got[k]).length, r=pc(pr,list.length), w=pc(g,pr); return `<td style="${tone(r)}" data-tip="${esc(name)}・${p}｜提案 ${pr}組／${list.length}組（${f1(r)}％）｜獲得 ${g}件（提案のうち ${f1(w)}％）">${r==null?'—':Math.round(r)}</td>`;}).join('')}</tr>`;
+  return `<section class="sec"><h2>商材ごとの提案率（％）<span class="msg">色が濃いほど多く提案しています。押すと獲得も出ます</span></h2><div class="box"><div class="scroll"><table class="prod"><thead><tr><th style="text-align:left">スタッフ</th>${PRODUCTS.map(p=>`<th>${p}</th>`).join('')}</tr></thead><tbody>
+   ${sh.staff.map(s=>line(s[0],rs.filter(v=>v.by.serve===s[3]))).join('')}${line('店舗全体',rs)}</tbody></table></div>
+   <div class="scale"><span>提案率</span>${['0〜19','20〜39','40〜59','60〜79','80〜100'].map((l,i)=>`<span class="sw" style="background:${['#eef4fc','#cce3fd','#9dc8f7','#519ced','#2370cd'][i]}"></span>${l}％`).join('')}</div></div></section>`;
+}
+function render(){
+  band();
+  const rs=rows(S.days), prev=prevRows();
+  if(S.view==='staff'&&!S.sel) S.sel=S.me;
+  $('app').innerHTML=`
+   <section class="sec"><h2>${esc(SHOPS.find(s=>s.id===S.shop).name)}の全体<span class="msg">${S.days===1?'今日':`${md(new Date(TODAY.getTime()-(S.days-1)*DAY))}〜${md(TODAY)}`}・枠の上の色は基準に対する状態です</span></h2>${kpis(rs,prev)}</section>
+   ${heat(rs)}${qtySection(rs)}${qtyMatrix(rs)}${detail(rs)}${prodSection(rs)}`;
+  bindSelects();
+}
+function bindSelects(){
+  $('shop').onchange=e=>{S.shop=+e.target.value; S.sel=null; const sh=SHOPS.find(s=>s.id===S.shop); S.me=sh.staff[Math.min(2,sh.staff.length-1)][3]; if(S.view==='staff') S.sel=S.me; render();};
+  if($('me')) $('me').onchange=e=>{S.me=+e.target.value; S.sel=S.me; render();};
+  if($('sort')) $('sort').onchange=e=>{S.sort=e.target.value; render();};
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-a]'); if(!b) return; const a=b.dataset.a, v=b.dataset.v;
+  if(a==='days') S.days=+v;
+  else if(a==='view'){S.view=v; S.sel=v==='staff'?S.me:null;}
+  else if(a==='stage'){const on=Object.values(S.stages).filter(Boolean).length; if(!(S.stages[v]&&on===1)) S.stages[v]=!S.stages[v];}
+  else if(a==='pick'){S.sel=S.sel===+v?null:+v; if(!S.sel) S.qtyFor='shop';}
+  else if(a==='qfor') S.qtyFor=v;
+  else if(a==='qstage') S.qstage=v;
+  else if(a==='tbl') S.tables[v]=!S.tables[v];
+  const y=window.scrollY; render(); window.scrollTo(0,y);
+});
+/* 吹き出し（指でもマウスでも） */
+const tip=$('tip');
+function showTip(t,x,y){tip.innerHTML=t.split('｜').map(esc).join('<br>'); tip.style.display='block'; const w=tip.offsetWidth,h=tip.offsetHeight; tip.style.left=Math.max(6,Math.min(innerWidth-w-6,x+12))+'px'; tip.style.top=Math.max(6,y-h-12)+'px';}
+document.addEventListener('mousemove',e=>{const t=e.target.closest('[data-tip]'); if(t) showTip(t.dataset.tip,e.clientX,e.clientY); else tip.style.display='none';});
+document.addEventListener('touchstart',e=>{const t=e.target.closest('[data-tip]'); if(t){const p=e.touches[0]; showTip(t.dataset.tip,p.clientX,p.clientY);} else tip.style.display='none';},{passive:true});
+render();
+</script>
+</body>
+</html>
