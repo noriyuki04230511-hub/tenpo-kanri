@@ -873,7 +873,7 @@ function render(){
   const tbl=S.devRole==='table';
   document.getElementById('mgr-label').textContent=tbl?'お知らせ':'店長';
   document.getElementById('who').textContent=S.shop.demo?'試作用のデータです（本物のお客様・スタッフではありません）':`${S.shop.name||''}（本番の記録）${VIEW()?'　閲覧用のID（見るだけ）':S.me&&S.staff.some(x=>x.id===S.me)?'　'+staffName(S.me)+'さんのIDでログイン中':''}`;
-  document.getElementById('bar-btns').innerHTML=(S.shop.demo?'<button id="demo-reset" data-a="reset">最初に戻す</button>':'')+(tbl?'':'<a id="to-kanri" href="kanri.html">管理画面</a>')+(DEV.role==='hq'&&WS&&WS.shops.length>1?`<button id="work-change" data-a="workchange">${VIEW()?'見る店舗を変える':'稼働する店舗を変える'}</button>`:'')+(S.fix&&!S.fix.own&&S.fix.until&&S.fix.until>now()&&!S.shop.demo?`<button id="fix-end" data-a="fixend" title="店長・巡回の確認を終える">修正の確認中：${esc(S.fix.name||'')}さん（${hm(S.fix.until)}まで）を終える</button>`:'')+'<button id="logout" data-a="logout">'+(S.shop.demo?'見本店を終わる':'ログアウト')+'</button>';
+  document.getElementById('bar-btns').innerHTML=(S.shop.demo?'<button id="demo-reset" data-a="reset">最初に戻す</button>':'')+(tbl?'':'<a id="to-kanri" href="kanri.html">管理画面</a>')+(S.board?'<a id="to-board" href="board.html">ダッシュボード</a>':'')+(DEV.role==='hq'&&WS&&WS.shops.length>1?`<button id="work-change" data-a="workchange">${VIEW()?'見る店舗を変える':'稼働する店舗を変える'}</button>`:'')+(S.fix&&!S.fix.own&&S.fix.until&&S.fix.until>now()&&!S.shop.demo?`<button id="fix-end" data-a="fixend" title="店長・巡回の確認を終える">修正の確認中：${esc(S.fix.name||'')}さん（${hm(S.fix.until)}まで）を終える</button>`:'')+'<button id="logout" data-a="logout">'+(S.shop.demo?'見本店を終わる':'ログアウト')+'</button>';
   const mgr=S.role==='mgr', cust=!mgr&&CUST.includes(S.screen), rsc=!mgr&&RSCREEN.includes(S.screen);
   const v=mgr?viewMgr():(views[S.screen]||views.home)();
   document.body.classList.toggle('cust-mode',cust);
@@ -1117,7 +1117,7 @@ async function pump(){
 function applyFloor(f,conf){
   const cv=V(), cid=cv&&cv.id, crev=cv&&cv.rev, csc=S.screen, ctid=S.tid;
   skew=f.now-Date.now();
-  S.devRole=f.role; S.me=f.me||null; S.fix=f.fix||null; S.companies=f.companies||[]; S.staff=f.staff; S.tables=f.tables; S.closed=f.closed; S.resv=f.resv; S.feed=f.feed; S.surveys=f.surveys; S.surveyAvg=f.surveyAvg; S.shop=f.shop; S.ready=true;
+  S.devRole=f.role; S.me=f.me||null; S.fix=f.fix||null; S.board=!!f.board; S.companies=f.companies||[]; S.staff=f.staff; S.tables=f.tables; S.closed=f.closed; S.resv=f.resv; S.feed=f.feed; S.surveys=f.surveys; S.surveyAvg=f.surveyAvg; S.shop=f.shop; S.ready=true;
   if(cid&&VSCR.includes(csc)){const nv=V();
     if(!nv||nv.id!==cid){ if(conf===cid||S.role==='staff'){S.screen='home'; S.hist=[]; S.note={tid:null,txt:`${T()?'卓'+esc(tnum(T()))+'の':'この卓の'}接客は、別の端末で終了しました。`};} }
     else if(conf===cid||(typeof crev==='number'&&nv.rev>crev&&otherDev(nv))){ if(S.role==='staff'){S.tid=ctid; S.hist=[]; openVisit(); S.note={tid:ctid,txt:`別の端末で操作が進んだため、この画面をいまの段階（${tableState(T()).l}）に合わせました。`};} }
